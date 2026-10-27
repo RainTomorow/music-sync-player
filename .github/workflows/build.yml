@@ -1,0 +1,78 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - "**.md"
+      - "fastlane/**"
+      - ".idea/**"
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: gradle
+
+      - name: Configure build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          printf 'releaseType=SelfBuilt\nappIdOverride=com.musicsync.player\n' > package.properties
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          store="$RUNNER_TEMP/release.jks"
+          mkdir -p ~/.gradle
+          {
+            echo "AKANE_RELEASE_STORE_FILE=$store"
+            echo "AKANE_RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "AKANE_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "AKANE_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> ~/.gradle/gradle.properties
+
+      - name: Unit tests
+        run: if [ -d autotag ]; then ./gradlew :autotag:test; fi
+
+      - name: Build APK
+        run: ./gradlew :app:assembleRelease
+
+      - name: Collect APK
+        run: |
+          apk=$(find app/build/outputs/apk/release -name '*.apk' | head -n1)
+          mkdir -p out && cp "$apk" out/GramophonePlus.apk
+          echo "SHORT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GramophonePlus-${{ env.SHORT_SHA }}
+          path: out/GramophonePlus.apk
+
+      - name: Publish 'latest' release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest out/GramophonePlus.apk \
+            --target "$GITHUB_SHA" \
+            --title "latest (${SHORT_SHA})" \
+            --notes "Built from ${GITHUB_SHA}. Install over the previous build; every CI build is signed with the same key."
