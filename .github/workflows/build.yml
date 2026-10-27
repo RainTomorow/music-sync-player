@@ -50,7 +50,7 @@ jobs:
           } >> ~/.gradle/gradle.properties
 
       - name: Unit tests
-        run: if [ -d autotag ]; then ./gradlew :autotag:test; fi
+        run: ./gradlew :autotag:test
 
       - name: Build APK
         run: ./gradlew :app:assembleRelease

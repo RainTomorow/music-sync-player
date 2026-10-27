@@ -8,6 +8,7 @@ plugins {
 	id("androidx.baselineprofile") version "1.5.0-alpha07" apply false
     val kotlinVersion = "2.3.0"
 	kotlin("android") version kotlinVersion apply false
+    kotlin("jvm") version kotlinVersion apply false
     kotlin("plugin.parcelize") version kotlinVersion apply false
     kotlin("plugin.compose") version kotlinVersion apply false
     val aboutLibsVersion = "14.0.0-b02"
