@@ -400,6 +400,7 @@ class TagEditorActivity : BaseComposeActivity() {
             }
         }
         var takeCover by remember(p) { mutableStateOf(p.cover != null && cover == null) }
+        var dropLyrics by remember(p) { mutableStateOf(p.dropLyrics) }
         var showLog by remember(p) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { proposal = null },
@@ -437,7 +438,13 @@ class TagEditorActivity : BaseComposeActivity() {
                             }
                         }
                     }
-                    if (changes.isEmpty() && p.cover == null) Text("Your tags already match.")
+                    if (p.dropLyrics) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { dropLyrics = !dropLyrics }) {
+                            Checkbox(dropLyrics, { dropLyrics = it })
+                            Text("Remove the current lyrics (they belong to the other song)", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (changes.isEmpty() && p.cover == null && !p.dropLyrics) Text("Your tags already match.")
                     TextButton({ showLog = !showLog }) { Text(if (showLog) "Hide details" else "Details") }
                     if (showLog) {
                         Text(p.log.joinToString("\n"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
@@ -447,6 +454,7 @@ class TagEditorActivity : BaseComposeActivity() {
             confirmButton = {
                 TextButton({
                     for ((f, v) in changes) if (checked[f] == true) values[f.toTagField()] = v
+                    if (dropLyrics) values[TagField.LYRICS] = ""
                     if (takeCover) p.cover?.let {
                         cover = it.data
                         coverChange = CoverChange.Replace(Picture(it.data, it.mime))

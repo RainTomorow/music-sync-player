@@ -293,7 +293,9 @@ class ReleaseTest {
         val batch = AutoTagger(web).lookup(tags, AutoTagOptions(onlyMissing = true))
         assertEquals("VXLPRT" to "Classic Velvet Robbery", batch.identityConflict)
         assertTrue(batch.values.isEmpty() && web.calls.isEmpty())
-        val editor = AutoTagger(web).lookup(tags, AutoTagOptions(release = false, cover = false, genre = false))
+        val editor = AutoTagger(web).lookup(tags.copy(lyrics = "[00:01.00]a\n[00:02.00]b\n[00:03.00]c"),
+            AutoTagOptions(release = false, cover = false, genre = false))
         assertEquals("VXLPRT" to "Classic Velvet Robbery", editor.values[Field.ARTIST] to editor.values[Field.TITLE])
+        assertTrue(editor.dropLyrics)
     }
 }

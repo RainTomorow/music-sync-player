@@ -43,6 +43,8 @@ class Proposal(
     val log: List<String>,
     /** The filename's (artist, title) when the tags name another song. */
     val identityConflict: Pair<String, String>? = null,
+    /** The file's lyrics belong to that other song and nothing replaces them. */
+    val dropLyrics: Boolean = false,
 ) {
     /** Fields whose proposed value differs from the current one. */
     fun changes(current: TrackTags): Map<Field, String> =
@@ -150,7 +152,9 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
                 }
             }
         }
-        return Proposal(values, cover, found, release, lines.toList(), fixed)
+        val dropLyrics = fixed != null && !original.lyrics.isNullOrBlank() && Field.LYRICS !in values
+        if (dropLyrics) log("[identity] the file's lyrics belong to that other song: remove them")
+        return Proposal(values, cover, found, release, lines.toList(), fixed, dropLyrics)
     }
 
     /** Every lyrics candidate with its verdict, for the manual lyrics finder. */
