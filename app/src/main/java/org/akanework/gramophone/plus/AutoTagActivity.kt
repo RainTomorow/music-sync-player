@@ -104,7 +104,7 @@ class AutoTagActivity : BaseComposeActivity() {
         val ids = intent.getLongArrayExtra(EXTRA_IDS) ?: longArrayOf()
         lifecycleScope.launch {
             val map = gramophoneApplication.reader.idMapFlow.first()
-            songs = ids.mapNotNull { map[it] }
+            songs = ids.asList().mapNotNull { map[it] }
         }
         setContent { GramophoneTheme { Screen(intent.getStringExtra(EXTRA_TITLE) ?: "Selected songs") } }
     }
