@@ -17,6 +17,8 @@
 
 package org.akanework.gramophone.logic
 
+import org.akanework.gramophone.plus.BitPerfect
+import org.akanework.gramophone.plus.BitPerfectOutput
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.bluetooth.BluetoothCodecStatus
@@ -445,7 +447,9 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                                 .apply {
                                     val config =
                                         prefs.getStringStrict("offload", "0")?.toIntOrNull()
-                                    if (config != null && config > 0 && Flags.OFFLOAD) {
+                                    // Offloaded tracks never take the bit-perfect USB path.
+                                    if (config != null && config > 0 && Flags.OFFLOAD &&
+                                        !BitPerfect.isEnabled(this@GramophonePlaybackService)) {
                                         rgAp.setOffloadEnabled(true)
                                         setAudioOffloadMode(TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
                                         setIsGaplessSupportRequired(config == 2)
@@ -459,6 +463,17 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             queueBoard = qb,
             getNotificationLyric = { lastSentNotificationLyric }
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // A USB DAC plugged in mid-song only gets its bit-perfect mixer with a new AudioTrack.
+            BitPerfectOutput.get(this).onReopenNeeded = {
+                handler.post {
+                    if (controller?.playWhenReady == true) {
+                        controller?.stop()
+                        controller?.prepare()
+                    }
+                }
+            }
+        }
         player.exoPlayer.addAnalyticsListener(EventLogger())
         player.exoPlayer.addAnalyticsListener(afFormatTracker)
         player.exoPlayer.addAnalyticsListener(this)
@@ -914,8 +929,14 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             scheduleSendingLyrics(false)
             endedWorkaroundPlayer?.updateLyricNow()
         }
-        if (key == null || key == "rg_mode") {
-            rgMode = prefs.getStringStrict("rg_mode", "0")!!.toInt()
+        // Bit-perfect output must not be touched by ReplayGain or the volume boost.
+        val bitPerfect = BitPerfect.isEnabled(this)
+        val bitPerfectChanged = key == BitPerfect.PREF
+        if (bitPerfectChanged && !bitPerfect && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            BitPerfectOutput.get(this).clear()
+        }
+        if (key == null || key == "rg_mode" || bitPerfectChanged) {
+            rgMode = if (bitPerfect) 0 else prefs.getStringStrict("rg_mode", "0")!!.toInt()
             restart = !computeRgMode(true)
         }
         if (key == null || key == "rg_drc") {
@@ -926,14 +947,15 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             val rgGain = prefs.getIntStrict("rg_rg_gain", 19)
             restart = !rgAp.setRgGain(rgGain - 15) || restart
         }
-        if (key == null || key == "rg_no_rg_gain") {
-            val nonRgGain = prefs.getIntStrict("rg_no_rg_gain", 0)
+        if (key == null || key == "rg_no_rg_gain" || bitPerfectChanged) {
+            val nonRgGain = if (bitPerfect) 0 else prefs.getIntStrict("rg_no_rg_gain", 0)
             restart = !rgAp.setNonRgGain(-nonRgGain) || restart
         }
-        if (key == null || key == "rg_boost_gain") {
-            val boostGain = prefs.getIntStrict("rg_boost_gain", 0)
+        if (key == null || key == "rg_boost_gain" || bitPerfectChanged) {
+            val boostGain = if (bitPerfect) 0 else prefs.getIntStrict("rg_boost_gain", 0)
             restart = !rgAp.setBoostGain(boostGain) || restart
         }
+        if (bitPerfectChanged) restart = true
         if (restart) {
             controller?.stop()
             controller?.prepare()

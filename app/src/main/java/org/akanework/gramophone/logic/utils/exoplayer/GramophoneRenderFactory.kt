@@ -36,6 +36,7 @@ import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import org.akanework.gramophone.logic.utils.PostAmpAudioOutputProvider
 import org.akanework.gramophone.logic.utils.ReplayGainAudioProcessor
+import org.akanework.gramophone.plus.BitPerfectAudioOutputProvider
 import org.nift4.alacdecoder.AlacRenderer
 
 class GramophoneRenderFactory(
@@ -110,8 +111,8 @@ class GramophoneRenderFactory(
     ): AudioSink {
         val builder = DefaultAudioSink.Builder(context)
         val aop = PostAmpAudioOutputProvider(
-            ExtendedAudioOutputProvider(AudioTrackAudioOutputProvider.Builder(context)
-                .setMaxPlaybackSpeed(4f).build()), rgAp, context)
+            ExtendedAudioOutputProvider(BitPerfectAudioOutputProvider(context,
+                AudioTrackAudioOutputProvider.Builder(context).setMaxPlaybackSpeed(4f).build())), rgAp, context)
         builder.setAudioOutputProvider(aop)
         builder.setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
         builder.setEnableHighResolutionPcmOutput(pcmEncodingRestrictionLifted)

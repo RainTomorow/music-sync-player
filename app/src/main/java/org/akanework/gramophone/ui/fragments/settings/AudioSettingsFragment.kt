@@ -33,6 +33,14 @@ class AudioSettingsFragment : BasePreferenceFragment() {
         setPreferencesFromResource(R.xml.settings_audio, rootKey)
         findPreference<Preference>("rg_boost_gain_category")!!.isVisible =
             PostAmpAudioOutputProvider.isVolumeAvailable || PostAmpAudioOutputProvider.isDpeAvailable
+        findPreference<Preference>("bit_perfect_category")!!.isVisible =
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    }
+
+    override fun onResume() {
+        super.onResume()
+        findPreference<Preference>("bit_perfect_status")?.summary =
+            org.akanework.gramophone.plus.BitPerfect.status
     }
 
     override fun onPreferenceTreeClick(preference: Preference): Boolean {

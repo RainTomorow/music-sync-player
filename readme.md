@@ -1,3 +1,44 @@
+# Gramophone+ (music-sync fork)
+
+A private fork of [Gramophone](https://github.com/FoedusProgramme/Gramophone) for the [music-sync](https://github.com/RainTomorow/music-sync) setup. It installs as **com.musicsync.player** ("Gramophone+") next to the upstream app.
+
+**Download:** the `latest` release of this repo has the APK from the newest `main` build. Every CI build is signed with the same key (kept in the `KEYSTORE_*` secrets), so updates install over each other.
+
+## What the fork adds
+
+| | |
+|---|---|
+| **Black theme** | Settings > Appearance > App theme > **Black**: always dark, every surface pure #000. The upstream "pure black in dark theme" switch still works for system-following dark mode. |
+| **Tag editor** | Song menu > *Edit tags*, or long-press the cover in the player. Title, artist, album, album artist, year, track, disc, genre, cover and lyrics. The lyrics box has LRC tools: shift ±0.5 s, strip timestamps, and a warning when timestamps run past the end of the track. FLAC, MP3, M4A/ALAC, Ogg and WAV. |
+| **Auto-fill** | ✨ in the editor: looks up the original release on MusicBrainz, the cover and verified lyrics, then shows a per-field "was / found" list to accept. *Find online* lists every lyrics candidate with its score and the reason the others were rejected. |
+| **Auto-tag (fill missing)** | On songs, albums, artists and playlists. Fills only empty fields, never replaces synced lyrics, and upgrades plain lyrics to synced ones. One permission dialog per batch. |
+| **Bit-perfect USB output** | Settings > Audio > Output (Android 14+). Asks Android for a USB DAC mixer in each track's exact sample rate, bit depth and channel layout. If the DAC has no bit-perfect mode for a format, it still uses the track's sample rate, so nothing is resampled. While it is on, ReplayGain, volume boost and offload are off. The *Current state* line and the player's audio-info dialog ("Bit perfect" mix-port flag) show what is active. |
+| **Live M3U sync** | When music-sync, a file manager or a PC adds, edits or deletes an `.m3u`/`.m3u8`, playlists update when the app comes to the foreground (and every minute while it is open). Edits made in the app rewrite the `.m3u`, which music-sync then uploads. |
+
+### How matching works
+The online lookups use the same rules as the music-sync Pi tagger. The `autotag` module is a Kotlin port of `lyrics.py` and of the album/cover logic in `bot.py`:
+- **Sources:** lyrics from LRCLIB, then NetEase, then Genius. Release data from MusicBrainz (title and length verified, earliest proper album). Covers from the Cover Art Archive, iTunes or Deezer.
+- **Matching:** Unicode-aware, and compares Cyrillic to Latin by transliteration (`Зима` = `Zima`).
+- **Synced lyrics** must fit the track length; otherwise they are only used as plain text.
+- **Rejected:** translations, karaoke, live and remix versions.
+- **Parity:** a fixture generated from `lyrics.py` (2,950 title pairs, 1,913 artist pairs, 400 queries, 1,440 candidate scorings) must match the Kotlin port exactly (`autotag/src/test`).
+
+### How tag writing stays safe
+1. `tagio` edits a scratch copy with jaudiotagger (LGPL).
+2. Only the byte range that changed is written back into the original. The file keeps its inode and MediaStore id, so queue, playlists and favourites stay valid. A tag edit that fits the existing padding touches a few KB.
+3. The overwritten bytes are backed up first and written back if anything fails.
+
+Field mapping matches the Pi's `manual_tagger.py`:
+- lyrics go to Vorbis `LYRICS`, ID3 `USLT` and MP4 `©lyr`;
+- track and disc are written as `n` or `n/total`.
+
+## Build
+- **CI:** `.github/workflows/build.yml` builds `:app:assembleRelease` on every push to `main`, after the JVM tests (`:autotag:test :tagio:test`).
+- **Locally:** `git submodule update --init --recursive`, put `releaseType=SelfBuilt` in `package.properties`, then `./gradlew :app:assembleRelease`.
+- **Upstream updates:** `git fetch upstream && git merge upstream/beta`. Fork code lives in `app/src/main/java/org/akanework/gramophone/plus/`, `autotag/` and `tagio/`. Changes to upstream files are small and marked in commit messages.
+
+---
+
 # Gramophone
 ![GitHub](https://img.shields.io/github/license/FoedusProgramme/Gramophone?style=flat-square&logoColor=white&labelColor=black&color=white)
 ![GitHub tag (with filter)](https://img.shields.io/github/v/tag/FoedusProgramme/Gramophone?style=flat-square&logoColor=white&labelColor=black&color=white)
