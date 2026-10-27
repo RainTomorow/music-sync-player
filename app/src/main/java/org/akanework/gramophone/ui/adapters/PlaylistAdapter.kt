@@ -17,6 +17,7 @@
 
 package org.akanework.gramophone.ui.adapters
 
+import org.akanework.gramophone.plus.AutoTagActivity
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.ContentUris
@@ -149,11 +150,16 @@ class PlaylistAdapter(
         val canDelete = item.id != null
         popupMenu.menu.iterator().forEach {
             it.isVisible = it.itemId == R.id.play_next || it.itemId == R.id.add_to_queue
+                    || it.itemId == R.id.auto_tag
                     || (canRename && it.itemId == R.id.rename)
                     || (canDelete && it.itemId == R.id.delete)
         }
         popupMenu.setOnMenuItemClickListener { it1 ->
             when (it1.itemId) {
+                R.id.auto_tag -> {
+                    AutoTagActivity.start(mainActivity, item.title, item.songList)
+                }
+
                 R.id.play_next -> {
                     val mediaController = mainActivity.getPlayer()
                     mediaController?.addMediaItems(

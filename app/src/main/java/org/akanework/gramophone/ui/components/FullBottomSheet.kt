@@ -116,6 +116,8 @@ import org.akanework.gramophone.logic.fadInAnimation
 import org.akanework.gramophone.logic.fadOutAnimation
 import org.akanework.gramophone.logic.getAudioFormat
 import org.akanework.gramophone.logic.getBooleanStrict
+import org.akanework.gramophone.logic.wantsBlackTheme
+import org.akanework.gramophone.plus.TagEditorActivity
 import org.akanework.gramophone.logic.getIntStrict
 import org.akanework.gramophone.logic.getLyrics
 import org.akanework.gramophone.logic.getTimer
@@ -348,6 +350,11 @@ class FullBottomSheet
             it.strokeWidth = seekBarProgressStrokeWidth
             it.transitionEnabled = true
             it.animate = false
+        }
+
+        bottomSheetFullCover.setOnLongClickListener {
+            instance?.currentMediaItem?.mediaId?.let { TagEditorActivity.open(context, it) }
+            true
         }
 
         bottomSheetFullCover.setOnClickListener {
@@ -954,7 +961,7 @@ class FullBottomSheet
             resources.configuration.uiMode =
                 context.resources.configuration.uiMode
         }.let { themeContext ->
-            if (prefs.getBoolean("pureDark", false) &&
+            if (prefs.wantsBlackTheme() &&
                 (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
             ) {

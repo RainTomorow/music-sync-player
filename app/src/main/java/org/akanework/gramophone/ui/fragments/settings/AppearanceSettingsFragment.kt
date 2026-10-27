@@ -22,6 +22,7 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.preference.Preference
 import org.akanework.gramophone.R
+import org.akanework.gramophone.logic.themeModeToNightMode
 import org.akanework.gramophone.ui.components.TabOrderPreference
 import org.akanework.gramophone.ui.fragments.BasePreferenceFragment
 import org.akanework.gramophone.ui.fragments.BaseSettingsActivity
@@ -37,21 +38,9 @@ class AppearanceSettingsFragment : BasePreferenceFragment() {
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         when (key) {
-            "theme_mode" -> {
-                when (sharedPreferences?.getString("theme_mode", "0")) {
-                    "0" -> {
-                        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-                    }
-
-                    "1" -> {
-                        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-                    }
-
-                    "2" -> {
-                        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-                    }
-                }
-            }
+            "theme_mode" -> AppCompatDelegate.setDefaultNightMode(
+                themeModeToNightMode(sharedPreferences?.getString("theme_mode", "0"))
+            )
         }
     }
 

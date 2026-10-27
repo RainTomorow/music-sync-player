@@ -49,6 +49,8 @@ import kotlinx.coroutines.flow.stateIn
 import org.akanework.gramophone.R
 import org.akanework.gramophone.logic.dpToPx
 import org.akanework.gramophone.logic.getBooleanStrict
+import org.akanework.gramophone.logic.isBlackThemeKey
+import org.akanework.gramophone.logic.wantsBlackTheme
 import org.akanework.gramophone.logic.replaceAllSupport
 import org.akanework.gramophone.logic.ui.MyRecyclerView
 import org.akanework.gramophone.logic.utils.Flags
@@ -132,8 +134,8 @@ class PlaylistQueueSheet(
                 val pureDarkFlow by lazy {
                     callbackFlow {
                         val cb = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                            if (key == "pureDark") {
-                                trySendBlocking(prefs.getBooleanStrict("pureDark", false))
+                            if (isBlackThemeKey(key)) {
+                                trySendBlocking(prefs.wantsBlackTheme())
                             }
                         }
                         prefs.registerOnSharedPreferenceChangeListener(cb)
@@ -142,7 +144,7 @@ class PlaylistQueueSheet(
                         }
                     }.stateIn(
                         lifecycleScope, WhileSubscribed(),
-                        prefs.getBooleanStrict("pureDark", false)
+                        prefs.wantsBlackTheme()
                     )
                 }
                 val pureDark by pureDarkFlow.collectAsState()

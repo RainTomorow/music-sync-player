@@ -26,15 +26,16 @@ import kotlinx.coroutines.flow.SharingStarted.Companion.WhileSubscribed
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.stateIn
 import org.akanework.gramophone.logic.enableEdgeToEdgeProperly
-import org.akanework.gramophone.logic.getBooleanStrict
+import org.akanework.gramophone.logic.isBlackThemeKey
+import org.akanework.gramophone.logic.wantsBlackTheme
 
 abstract class BaseComposeActivity : AppCompatActivity() {
     private lateinit var prefs: SharedPreferences
     val pureDarkFlow by lazy {
         callbackFlow {
             val cb = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == "pureDark") {
-                    trySendBlocking(prefs.getBooleanStrict("pureDark", false))
+                if (isBlackThemeKey(key)) {
+                    trySendBlocking(prefs.wantsBlackTheme())
                 }
             }
             prefs.registerOnSharedPreferenceChangeListener(cb)
@@ -43,7 +44,7 @@ abstract class BaseComposeActivity : AppCompatActivity() {
             }
         }.stateIn(
             lifecycleScope, WhileSubscribed(),
-            prefs.getBooleanStrict("pureDark", false)
+            prefs.wantsBlackTheme()
         )
     }
 
@@ -85,6 +86,7 @@ fun GramophoneTheme(
                         surfaceContainer = Color.Black,
                         surfaceContainerHigh = Color.Black,
                         surfaceContainerHighest = Color.Black,
+                        surfaceDim = Color.Black,
                     )
                 } else it
             }

@@ -17,6 +17,7 @@
 
 package org.akanework.gramophone.ui.adapters
 
+import org.akanework.gramophone.plus.AutoTagActivity
 import android.content.SharedPreferences
 import android.view.MenuItem
 import androidx.appcompat.widget.PopupMenu
@@ -86,11 +87,17 @@ class ArtistAdapter(
         popupMenu.inflate(R.menu.more_menu)
         popupMenu.menu.iterator().forEach {
             it.isVisible = it.itemId == R.id.play_next || it.itemId == R.id.add_to_queue
+                    || it.itemId == R.id.auto_tag
                     || it.itemId == R.id.delete
         }
 
         popupMenu.setOnMenuItemClickListener { it1 ->
             when (it1.itemId) {
+                R.id.auto_tag -> {
+                    AutoTagActivity.start(mainActivity, item.title, item.songList)
+                    true
+                }
+
                 R.id.play_next -> {
                     val mediaController = mainActivity.getPlayer()
                     mediaController?.addMediaItems(

@@ -1,0 +1,14 @@
+{
+  "uniqueId": "net.jthink:jaudiotagger",
+  "developers": [{
+    "name": "Paul Taylor",
+    "organisationUrl": "https://www.jthink.net/jaudiotagger/"
+  }],
+  "artifactVersion": "3.0.1",
+  "description": "Audio tag reading and writing (MP3, FLAC, MP4, Ogg, WAV).",
+  "name": "jaudiotagger",
+  "website": "https://bitbucket.org/ijabz/jaudiotagger",
+  "licenses": [
+    "LGPL-2.1-or-later"
+  ]
+}

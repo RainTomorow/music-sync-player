@@ -307,6 +307,8 @@ aboutLibraries {
 
 dependencies {
     implementation(project(":hificore"))
+    implementation(project(":autotag"))
+    implementation(project(":tagio"))
     implementation(project(":misc:alacdecoder"))
     val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
     implementation(composeBom)

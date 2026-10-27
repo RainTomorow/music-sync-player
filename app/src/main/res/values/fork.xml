@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="fork_app_name" translatable="false">Gramophone+</string>
+    <string name="fork_theme_black">Black</string>
+    <string name="fork_edit_tags">Edit tags</string>
+    <string name="fork_auto_tag">Auto-tag (fill missing)</string>
 </resources>

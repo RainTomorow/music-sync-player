@@ -706,6 +706,18 @@ inline fun SharedPreferences.getBooleanStrict(key: String, defValue: Boolean): B
     return use { getBoolean(key, defValue) }
 }
 
+/** The "Black" app theme, or "pure black in dark theme"; both only apply while the UI is dark. */
+fun SharedPreferences.wantsBlackTheme(): Boolean =
+    getStringStrict("theme_mode", "0") == "3" || getBooleanStrict("pureDark", false)
+
+fun isBlackThemeKey(key: String?) = key == "pureDark" || key == "theme_mode"
+
+fun themeModeToNightMode(mode: String?) = when (mode) {
+    "1", "3" -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+    "2" -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+    else -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 fun Context.hasImagePermission() =
     checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) ==
