@@ -2,6 +2,7 @@ package org.akanework.gramophone.plus
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.widget.Toast
@@ -518,9 +519,17 @@ class TagEditorActivity : BaseComposeActivity() {
     }
 }
 
+private fun decodeThumbnail(data: ByteArray, maxPx: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
+    return BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
 @Composable
 fun CoverImage(data: ByteArray?, sizeDp: Int) {
-    val bitmap = remember(data) { data?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() } }
+    val bitmap = remember(data) { data?.let { runCatching { decodeThumbnail(it, 512) }.getOrNull() } }
     Box(
         Modifier
             .size(sizeDp.dp)
