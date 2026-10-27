@@ -49,6 +49,18 @@ jobs:
             echo "AKANE_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
           } >> ~/.gradle/gradle.properties
 
+      # AGP's default NDK (used by :hificore). Gradle's own download fails the build on a corrupt
+      # archive, so install it up front with retries.
+      - name: Install NDK
+        env:
+          NDK_VERSION: 28.2.13676358
+        run: |
+          for i in 1 2 3; do
+            (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null && break
+            sleep 15
+          done
+          test -f "$ANDROID_HOME/ndk/$NDK_VERSION/source.properties"
+
       - name: Unit tests
         run: ./gradlew :autotag:test :tagio:test
 
