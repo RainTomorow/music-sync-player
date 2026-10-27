@@ -116,12 +116,12 @@ fun fmtTime(seconds: Double?): String {
 private const val OPEN = "([{（【「"
 private const val CLOSE = ")]}）】」"
 internal val BRACKETED = rx("[$SP]*[(\\[{（【「][^)\\]}）】」]*[)\\]}）】」]")
-private val DASH_TAIL = rx("[$SP]+[-–—|][$SP]+($DOT+)$EOL")
+internal val DASH_TAIL = rx("[$SP]+[-–—|][$SP]+($DOT+)$EOL")
 internal val FEAT_TAIL = rx("[$SP]+(?:feat\\.?|ft\\.?|featuring|при участии)[$SP]+$DOT*$EOL", ignoreCase = true)
 internal val TRACK_NO = rx("^\\p{Nd}{1,3}[$SP]*[-._)][$SP]*(?=[^$SP])")
-private val YEAR = rx("^(?:19|20)\\p{Nd}\\p{Nd}$EOL")
+internal val YEAR = rx("^(?:19|20)\\p{Nd}\\p{Nd}$EOL")
 private val NOISE_LEAD = setOf("feat", "ft", "featuring", "with", "prod", "from", "при")
-private val NOISE_WORDS = setOf(
+internal val NOISE_WORDS = setOf(
     "official", "music", "lyric", "lyrics", "audio", "video", "videoclip", "clip", "hd", "hq",
     "4k", "1080p", "720p", "explicit", "clean", "visualizer", "visualiser", "remaster",
     "remastered", "digital", "radio", "edit", "single", "album", "version", "original", "mix",
@@ -134,7 +134,7 @@ private val VERSION = rx(
         "sped up|speed up|slowed|reverb|nightcore|8d|orchestral|symphonic|" +
         "a ?cappella|acapella|remake|ремикс|акустика|концерт)$WE"
 )
-private val NO_VOCALS = rx(
+internal val NO_VOCALS = rx(
     "$WB(instrumental|inst|karaoke|off vocal|backing track|minus one|минус|минусовка)$WE" +
         "|伴奏|纯音乐|カラオケ|オフボーカル|インスト"
 )
@@ -188,6 +188,24 @@ fun versionMarkers(title: String?): Set<String> {
     val found = VERSION.findAll(desc).map { VERSION_ALIASES[it.groupValues[1]] ?: it.groupValues[1] }.toMutableSet()
     if (NO_VOCALS.containsMatchIn(fold(title))) found.add("instrumental")
     return found
+}
+
+private val INSTRUMENTAL_WORDS = setOf("instrumental", "inst", "инструментал", "纯音乐", "インスト")
+
+/**
+ * "Song (Instrumental)", "Song [Inst. ver.]", "Song - Instrumental Version": a bracket or dash
+ * tail made only of an instrumental marker and noise words. Karaoke and off-vocal versions don't
+ * count (their lyrics are sung along to), nor does "Live at the ... Inst.".
+ */
+fun isInstrumentalTitle(title: String?): Boolean {
+    val t = (title ?: "").trim()
+    val parts = BRACKETED.findAll(t).map { it.value }.toMutableList()
+    DASH_TAIL.find(BRACKETED.replace(t, "").trim())?.let { parts.add(it.groupValues[1]) }
+    return parts.any { part ->
+        val w = words(fold(part))
+        w.any { it in INSTRUMENTAL_WORDS } &&
+            w.all { it in INSTRUMENTAL_WORDS || it in NOISE_WORDS || it == "ver" || YEAR.containsMatchIn(it) }
+    }
 }
 
 fun titleSimilarity(query: String?, cand: String?): Double =

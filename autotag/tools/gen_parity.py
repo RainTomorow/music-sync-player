@@ -176,5 +176,96 @@ for _ in range(1500):
     cases.append(rec)
 out["cases"] = cases
 
+# --- instrumental titles and filename identity (lyrics.py / bot.py) ----------------------
+import bot  # noqa: E402
+
+INSTR = ["Song (Instrumental)", "Song [Inst.]", "Song - Instrumental Version", "Song (Instrumental ver.)",
+         "Song (feat. X) [Instrumental]", "Song (Original Instrumental Mix)", "Песня (инструментал)", "曲 (インスト)",
+         "Song (Karaoke Version)", "Song (Off Vocal)", "Song (Live at the Smithsonian Inst.)", "Instrumental",
+         "Instrumental Love", "Song", "Song (Instrumental) [2011 Remaster]", "Song - Inst", "Song (inst. 2009)"]
+out["instrumental_titles"] = [{"t": t, "v": L.is_instrumental_title(t)} for t in INSTR + titles_small[:300]]
+
+FILENAMES = ["VXLPRT - Quiet Collateral - 04 Classic Velvet Robbery.flac", "VXLPRT - Migraine - 03 Remedy.mp3",
+             "04 - Artist - Title.flac", "04 - Title.mp3", "04. Title.mp3", "Title.flac", "Artist - Title.m4a",
+             "1 - Pigs [2011 - Remaster].flac", "A1 - Waiting Around.flac", "06. Glass Road - Remy Holloway.mp3",
+             "Liberty _Harbor Fields Festival_.flac", "2_5312033152468788766.flac", "Artist_Song_(site.com).mp3",
+             "Pink Lantern - Quietly Fading.flac", "Зима - Ночная смена.flac", "12 - 34.flac", "a - b - c - d.flac",
+             "Iron Harbor - Mercury - 07 Paper & Silver.flac", "", ".flac", "x.", "Song (Live) - Band.flac"]
+out["filenames"] = []
+for n in FILENAMES:
+    fn = bot.filename_identity(n)
+    out["filenames"].append({"n": n, "artist": fn.get("artist"), "title": fn.get("title")})
+ident = []
+for i in range(600):
+    if i % 2:
+        aa = rnd.choice(ARTISTS)
+        n = rnd.choice(["%s - %s.flac", "%s - Some Album - 04 %s.mp3", "07 - %s - %s.m4a"]) % (
+            rnd.choice([aa, mutate(aa)]), rnd.choice(BASE_TITLES))
+        a = rnd.choice(artists)
+    else:
+        n = rnd.choice(FILENAMES + ["%s - %s.flac" % (rnd.choice(ARTISTS), rnd.choice(BASE_TITLES)) for _ in range(5)])
+        a, aa = rnd.choice(artists), rnd.choice(artists + [""])
+    fixed = bot.corrected_identity({"artist": a, "albumartist": aa}, bot.filename_identity(n))
+    ident.append({"n": n, "artist": a, "albumartist": aa, "fixed": [fixed["artist"], fixed["title"]] if fixed else None})
+out["identity"] = ident
+
+# --- original release selection (bot.get_true_original_album_mb) ---------------------------
+RG_TYPES = [[], [], ["Live"], ["Compilation"], ["Soundtrack"], ["Compilation", "Soundtrack"], ["Remix"], ["Demo"]]
+ALBUMS = ["First Album", "Second Album", "Greatest Hits", "The Best Of", "Live at the Club", "Tour de Force",
+          "Basement Tapes", "Night Engines", "Mercury: Iron Harbor Live", "Mercury: Iron Harbor Live, Part One",
+          "Radio Promo", "Fever", "Session One", "1986-04-26 Lisbon", "Song"]
+
+
+def mb_release(album, date, status, ptype, types):
+    return {"status": status, "release-group": {"id": "rg-" + album, "title": album, "primary-type": ptype,
+                                                "secondary-types": list(types), "first-release-date": date}}
+
+
+def scenario():
+    recs = []
+    for i in range(rnd.randint(1, 4)):
+        rels = [mb_release(rnd.choice(ALBUMS), rnd.choice(["1975", "1980-10-17", "1983", "1984-03", "1990", "", "2005"]),
+                           rnd.choice(["Official"] * 6 + ["Bootleg", "Promotion", None]),
+                           rnd.choice(["Album", "Album", "Album", "EP", "Single", "Other"]),
+                           rnd.choice([[]] * 5 + RG_TYPES))
+                for _ in range(rnd.randint(1, 4))]
+        recs.append({"id": "r%d" % i, "score": rnd.choice([100, 100, 100, 90, 60]),
+                     "title": rnd.choice(["Song", "Song", "Song", "Song (Live)", "Other Song", "Songbird"]),
+                     "length": rnd.choice([200000, 201000, 200000, 230000, 260000, None]),
+                     "disambiguation": rnd.choice(["", "", "", "", "live, 1986-04-26: Lisbon"]), "releases": rels})
+    return recs
+
+
+class _Resp:
+    def __init__(self, payload):
+        self.payload, self.status_code = payload, (200 if payload is not None else 404)
+
+    def json(self):
+        return self.payload
+
+
+releases = []
+for _ in range(1500):
+    recs = scenario()
+    trackid = rnd.choice([None, None, recs[0]["id"]])
+    title = rnd.choice(["Song", "Song", "Song", "Song", "Song (Live)", "Song - Live at Wembley"])
+    album = rnd.choice([None] * 8 + ALBUMS + ["Second Album (2011 Remaster)", "Not On MusicBrainz", "Live in Concert"])
+    duration = rnd.choice([None, 200.0, 200.0, 230.0, 260.0])
+    by_id = {r["id"]: r for r in recs}
+
+    class _Session:
+        def get(self, url, params=None, headers=None, timeout=None):
+            rid = url.rsplit("/", 1)[-1]
+            if rid:
+                return _Resp(by_id.get(rid))
+            return _Resp({"recordings": recs})
+
+    bot.http = lambda: _Session()
+    got = bot.get_true_original_album_mb("Band", title, trackid, duration, album=album)
+    releases.append({"recordings": recs, "trackid": trackid, "title": title, "album": album, "duration": duration,
+                     "result": None if got is None else {"album": got["album"], "year": got["year"], "rg": got["rg_id"],
+                                                         "soundtrack": got["is_soundtrack"]}})
+out["releases"] = releases
+
 json.dump(out, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print({k: len(v) for k, v in out.items()})

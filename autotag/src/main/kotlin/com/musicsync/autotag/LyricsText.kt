@@ -20,6 +20,12 @@ private val BLANK_RUN = rx("\\n{3,}")
 private val CJK = rx("[\\x{3040}-\\x{30FF}\\x{3400}-\\x{9FFF}\\x{AC00}-\\x{D7AF}]")
 private val CYRILLIC_CHAR = rx("[\\x{0400}-\\x{04FF}]")
 
+/** Lyrics that only say the track has no vocals (music-sync's manual_tagger.INSTRUMENTAL_LYRICS). */
+const val INSTRUMENTAL_LYRICS = "[Instrumental]"
+private val INSTRUMENTAL_MARKER = rx("^[^$W]*(?:instrumental|инструментал)[^$W]*$EOL", ignoreCase = true)
+
+fun isInstrumentalMarker(text: String?): Boolean = text != null && INSTRUMENTAL_MARKER.containsMatchIn(text)
+
 fun isSynced(text: String?): Boolean = text != null && LRC_DETECT.containsMatchIn(text)
 
 private fun seconds(m: MatchResult): Double {

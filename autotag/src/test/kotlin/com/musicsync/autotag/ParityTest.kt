@@ -165,4 +165,60 @@ class ParityTest {
         }
         done("scoring")
     }
+
+    @Test
+    fun instrumentalTitles() {
+        val arr = data.getJSONArray("instrumental_titles")
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            check("isInstrumentalTitle", o.getString("t"), o.getBoolean("v"), isInstrumentalTitle(o.getString("t")))
+        }
+        done("instrumentalTitles")
+    }
+
+    @Test
+    fun filenameIdentity() {
+        val names = data.getJSONArray("filenames")
+        for (i in 0 until names.length()) {
+            val o = names.getJSONObject(i)
+            val fn = filenameIdentity(o.getString("n"))
+            check("filenameIdentity", o.getString("n"), o.optStr("artist") to o.optStr("title"), fn?.first to fn?.second)
+        }
+        val arr = data.getJSONArray("identity")
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val expected = if (o.isNull("fixed")) null else o.getJSONArray("fixed").let { it.getString(0) to it.getString(1) }
+            val input = "${o.getString("n")} | ${o.getString("artist")} | ${o.getString("albumartist")}"
+            check("correctedIdentity", input, expected,
+                correctedIdentity(o.getString("artist"), o.getString("albumartist"), o.getString("n")))
+        }
+        done("filenameIdentity")
+    }
+
+    @Test
+    fun originalRelease() {
+        val arr = data.getJSONArray("releases")
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val recs = o.getJSONArray("recordings")
+            val byId = (0 until recs.length()).associate { recs.getJSONObject(it).getString("id") to recs.getJSONObject(it) }
+            val web = FakeWeb(linkedMapOf("${MB_ROOT}recording/" to { p: Map<String, String> -> if ("query" in p) json("recordings" to recs) else null }))
+            val lookupWeb = object : Http {
+                override fun get(url: String, params: List<Pair<String, String>>, headers: Map<String, String>): HttpResponse? {
+                    val id = url.removePrefix("${MB_ROOT}recording/")
+                    return if (id.isNotEmpty()) byId[id]?.let { HttpResponse(200, it.toString().toByteArray()) }
+                    else web.get(url, params, headers)
+                }
+            }
+            val got = ReleaseLookup(lookupWeb, sleep = {}).originalRelease(
+                "Band", o.getString("title"), o.optStr("trackid"), o.optNum("duration"), album = o.optStr("album"))
+            val exp = if (o.isNull("result")) null else o.getJSONObject("result")
+            val input = "#$i ${o.getString("title")} album=${o.optStr("album")} trackid=${o.optStr("trackid")}"
+            check("release.album", input, exp?.getString("album"), got?.album)
+            check("release.year", input, exp?.getInt("year")?.takeIf { it != 9999 }, got?.year)
+            check("release.rg", input, exp?.optStr("rg"), got?.releaseGroupId)
+            check("release.soundtrack", input, exp?.getBoolean("soundtrack"), got?.isSoundtrack)
+        }
+        done("originalRelease")
+    }
 }

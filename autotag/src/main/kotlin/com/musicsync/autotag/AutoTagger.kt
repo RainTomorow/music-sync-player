@@ -16,6 +16,7 @@ data class TrackTags(
     val hasCover: Boolean = false,
     val duration: Double? = null,
     val mbTrackId: String? = null,
+    val fileName: String? = null,
 ) {
     operator fun get(field: Field): String? = when (field) {
         Field.TITLE -> title
@@ -30,7 +31,8 @@ data class TrackTags(
     }
 
     val hasSyncedLyrics get() = isSynced(lyrics)
-    val hasPlainLyrics get() = !lyrics.isNullOrBlank() && !hasSyncedLyrics
+    val isMarkedInstrumental get() = isInstrumentalMarker(lyrics)
+    val hasPlainLyrics get() = !lyrics.isNullOrBlank() && !hasSyncedLyrics && !isMarkedInstrumental
 }
 
 class Proposal(
@@ -39,6 +41,8 @@ class Proposal(
     val lyrics: Candidate?,
     val release: Release?,
     val log: List<String>,
+    /** The filename's (artist, title) when the tags name another song. */
+    val identityConflict: Pair<String, String>? = null,
 ) {
     /** Fields whose proposed value differs from the current one. */
     fun changes(current: TrackTags): Map<Field, String> =
@@ -59,8 +63,10 @@ class AutoTagOptions(
 /**
  * Online enrichment of one track: original release (album, year, album artist, track/disc),
  * genre, cover and verified lyrics. Nothing is written here; the app shows or applies the
- * returned [Proposal]. Existing synced lyrics are never replaced and existing plain lyrics are
- * only upgraded to synced ones, like the music-sync tagger.
+ * returned [Proposal]. Like the music-sync tagger: existing synced lyrics are never replaced,
+ * plain lyrics are only upgraded to synced ones, "[Instrumental]" is written only when the
+ * title says so or every source agrees, and a track whose tags name another song (per its
+ * filename and album artist) is looked up by the filename.
  */
 class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) -> Unit = {}) {
     private val lines = ArrayList<String>()
@@ -68,26 +74,42 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
     private val releases = ReleaseLookup(http, log)
     private val lyricsFinder = LyricsFinder(http, log)
 
-    fun lookup(tags: TrackTags, options: AutoTagOptions = AutoTagOptions()): Proposal {
+    fun lookup(original: TrackTags, options: AutoTagOptions = AutoTagOptions()): Proposal {
         synchronized(lines) { lines.clear() }
+        val fixed = correctedIdentity(original.artist, original.albumArtist, original.fileName)
+        if (fixed != null) {
+            log("[identity] tags name another song (${original.artist} - ${original.title}); " +
+                "the filename says: ${fixed.first} - ${fixed.second}")
+            if (options.onlyMissing) {
+                log("[identity] skipped: fix the artist and title in the editor first")
+                return Proposal(emptyMap(), null, null, null, lines.toList(), fixed)
+            }
+        }
+        // The old lyrics belong to that other song, so they don't count.
+        val tags = if (fixed != null) original.copy(artist = fixed.first, title = fixed.second, lyrics = null) else original
         val q = makeQuery(listOf(tags.artist, tags.albumArtist), listOf(tags.title), tags.album, tags.duration)
         if (q.pairs.isEmpty()) {
             log("[autotag] skipped: need an artist and a title")
-            return Proposal(emptyMap(), null, null, null, lines.toList())
+            return Proposal(emptyMap(), null, null, null, lines.toList(), fixed)
         }
         val (artist, title) = q.pairs[0]
         val altTitles = listOfNotNull(tags.title).filter { it != title }
         val values = LinkedHashMap<Field, String>()
         fun propose(field: Field, value: String?) {
             if (value.isNullOrBlank()) return
-            if (options.onlyMissing && !tags[field].isNullOrBlank()) return
+            if (options.onlyMissing && !original[field].isNullOrBlank()) return
             values[field] = value
+        }
+        if (fixed != null) {
+            propose(Field.ARTIST, fixed.first)
+            propose(Field.TITLE, fixed.second)
         }
 
         var release: Release? = null
         if (options.release || options.cover) {
-            release = releases.originalRelease(artist, title, tags.mbTrackId, tags.duration, altTitles)
-            log(release?.let { "[mb] ${it.album} (${it.year ?: "?"})" } ?: "[mb] no verified release")
+            release = releases.originalRelease(artist, title, tags.mbTrackId, tags.duration, altTitles, tags.album)
+            log(release?.let { (if (it.album == tags.album) "[mb] kept release: " else "[mb] original release: ") +
+                "${it.album} (${it.year ?: "?"})" } ?: "[mb] no verified release")
         }
         if (options.release && release != null) {
             propose(Field.ALBUM, release.album)
@@ -105,16 +127,30 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
         } else null
 
         var found: Candidate? = null
-        if (options.lyrics && !tags.hasSyncedLyrics) {
-            found = lyricsFinder.find(listOf(tags.artist, artist), listOf(tags.title, title),
-                release?.album ?: tags.album, tags.duration, syncedOnly = tags.hasPlainLyrics)
+        if (options.lyrics) {
             when {
-                found == null -> {}
-                found.kind == LyricsKind.INSTRUMENTAL -> log("[lyrics] instrumental, nothing to write")
-                else -> values[Field.LYRICS] = found.text
+                tags.isMarkedInstrumental -> log("[lyrics] skipped: marked instrumental")
+                tags.lyrics.isNullOrBlank() && (isInstrumentalTitle(tags.title) || isInstrumentalTitle(title)) -> {
+                    values[Field.LYRICS] = INSTRUMENTAL_LYRICS
+                    log("[lyrics] the title says instrumental: tagged $INSTRUMENTAL_LYRICS")
+                }
+                !tags.hasSyncedLyrics -> {
+                    found = lyricsFinder.find(listOf(tags.artist, artist), listOf(tags.title, title),
+                        release?.album ?: tags.album, tags.duration, syncedOnly = tags.hasPlainLyrics)
+                    when {
+                        found == null -> {}
+                        found.kind == LyricsKind.INSTRUMENTAL && tags.hasPlainLyrics ->
+                            log("[lyrics] instrumental per ${found.source}, but kept the file's lyrics")
+                        found.kind == LyricsKind.INSTRUMENTAL -> {
+                            values[Field.LYRICS] = INSTRUMENTAL_LYRICS
+                            log("[lyrics] instrumental per ${found.source} (${found.artist} - ${found.title}): tagged $INSTRUMENTAL_LYRICS")
+                        }
+                        else -> values[Field.LYRICS] = found.text
+                    }
+                }
             }
         }
-        return Proposal(values, cover, found, release, lines.toList())
+        return Proposal(values, cover, found, release, lines.toList(), fixed)
     }
 
     /** Every lyrics candidate with its verdict, for the manual lyrics finder. */

@@ -226,12 +226,20 @@ fun prepareText(q: Query, c: Candidate): Boolean {
     return c.ok
 }
 
-/** An "instrumental" flag only counts for the same recording. */
+/**
+ * An "instrumental" flag only counts for the same recording: same length, an exact title and
+ * artist, and not from an instrumental/karaoke release of a sung track.
+ */
 private fun confirmInstrumental(q: Query, c: Candidate): Boolean {
     val delta = c.delta
     if (delta == null || delta > tolerances(q.duration!!).first) {
         c.ok = false
         c.reasons.add("marked instrumental, but for a different recording")
+    } else if (!scoreCandidate(q, c, strict = true)) {
+        c.reasons.add("marked instrumental, but the title/artist match is not exact")
+    } else if (NO_VOCALS.containsMatchIn(fold(c.album)) && (listOf(q.album) + q.titles).none { NO_VOCALS.containsMatchIn(fold(it)) }) {
+        c.ok = false
+        c.reasons.add("marked instrumental, but on an instrumental release (${c.album})")
     }
     return c.ok
 }
@@ -378,8 +386,10 @@ class LyricsFinder(private val http: Http, private val log: (String) -> Unit = {
 
     /**
      * Best verified lyrics for a track, or null. Sources are tried in order and the search
-     * stops at the first verified synced (or instrumental) result. Plain lyrics are only
-     * returned when no source has synced ones, and never when [syncedOnly] is set.
+     * stops at the first verified synced result. Plain lyrics are only returned when no source
+     * has synced ones, and never when [syncedOnly] is set. An instrumental verdict is only
+     * returned when every source was asked and none has lyrics for the track; when they
+     * disagree, nothing is returned.
      */
     fun find(
         artists: List<String?>, titles: List<String?>, album: String? = "", duration: Double? = null,
@@ -391,15 +401,25 @@ class LyricsFinder(private val http: Http, private val log: (String) -> Unit = {
             return null
         }
         var bestPlain: Candidate? = null
+        var instrumental: Candidate? = null
+        var sung: Candidate? = null
         for ((name, source) in sources) {
-            if (name == "genius" && (syncedOnly || bestPlain != null)) continue
+            if (name == "genius" && (syncedOnly || bestPlain != null) && instrumental == null) continue
             val cands = source(q)
             log(summary(name, cands))
-            val top = cands.filter { it.ok }.sortedWith(RANK.reversed()).firstOrNull() ?: continue
-            if (top.kind == LyricsKind.SYNCED || top.kind == LyricsKind.INSTRUMENTAL) return top
+            val good = cands.filter { it.ok }.sortedWith(RANK.reversed())
+            val top = good.firstOrNull { it.kind != LyricsKind.INSTRUMENTAL }
+            instrumental = instrumental ?: good.firstOrNull { it.kind == LyricsKind.INSTRUMENTAL }
+            sung = sung ?: top
+            if (instrumental != null && sung != null) {
+                log("[lyrics] ${instrumental.source} marks it instrumental but ${sung.source} has lyrics: using neither")
+                return null
+            }
+            if (top == null) continue
+            if (top.kind == LyricsKind.SYNCED) return top
             if (!syncedOnly && (bestPlain == null || top.score > bestPlain.score)) bestPlain = top
         }
-        return bestPlain
+        return instrumental ?: bestPlain
     }
 
     /** Every candidate from every source, best first (for the manual lyrics finder). */

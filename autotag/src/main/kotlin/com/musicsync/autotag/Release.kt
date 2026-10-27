@@ -67,19 +67,29 @@ internal fun badKeywordPenalty(album: String, targetAlbum: String?): Double {
     return if (BAD_ALBUM_KEYWORDS.any { it in a }) 1.0 else 0.0
 }
 
+/** Releases of one recording differ by seconds; 25% let a 7:40 live take match the 6:00 studio one. */
 private fun sameRecordingLength(rec: JSONObject, duration: Double?): Boolean {
     val length = num(rec.raw("length"))
     if (duration == null || duration == 0.0 || length == null) return true
-    return Math.abs(length / 1000 - duration) <= maxOf(30.0, 0.25 * duration)
+    return Math.abs(length / 1000 - duration) <= maxOf(15.0, 0.1 * duration)
 }
 
-private val LIVE_TITLE = rx("$WB(live|concert|tour|bbc|broadcast|session)$WE")
-private val DATE_TITLE = rx("${WB}[12][0-9]{3}-[01][0-9]-[0-3][0-9]$WE")
+private val LIVE_RG_TITLE = rx("$WB(live|concert|tour|bbc|broadcast|session)$WE|${WB}[12][0-9]{3}-[01][0-9]-[0-3][0-9]$WE")
+private val LIVE_TRACK_TITLE = rx("[(\\[][^)\\]]*${WB}live$WE|[$SP][-–—][$SP]*live$WE", ignoreCase = true)
+private val LIVE_ALBUM = rx("$WB(live|concert|unplugged)$WE", ignoreCase = true)
+private val LIVE_WORD = rx("${WB}live$WE")
 private val BAD_TITLE_WORDS = listOf("collection", "greatest", "best of", "anthology", "essential", "ultimate", "hits",
     "playlist", "tribute", "karaoke", "box set").map { rx("$WB${Regex.escape(it)}$WE") }
 private val SKIP_TYPES = setOf("Remix", "Mixtape/Street", "Interview", "Demo", "DJ-mix")
+/** "Mercury: Iron Harbor Live" must not match "..., Part One" (0.86). */
+private const val ALBUM_TAG_MATCH = 0.9
 
-private class Entry(val priority: Int, val year: Int, val release: Release)
+internal class Entry(
+    val priority: Int, val year: Int, val official: Boolean, val original: Boolean, val live: Boolean, val release: Release,
+)
+
+/** MusicBrainz names concert recordings "live, 1986-04-26: Venue, City". */
+private fun isLiveRecording(rec: JSONObject?) = LIVE_WORD.containsMatchIn(rec.str("disambiguation").lowercase(Locale.ROOT))
 
 private fun credit(obj: JSONObject?): String? {
     val names = obj.arr("artist-credit").objects()
@@ -119,14 +129,16 @@ class ReleaseLookup(
         return http.json(MB_ROOT + path, *params, "fmt" to "json", headers = MB_HEADERS) as? JSONObject
     }
 
-    private fun parseReleases(releases: List<JSONObject>, recordingId: String?, recordingCredit: String?, out: MutableList<Entry>) {
-        for (rel in releases) {
+    /** The release groups a recording came out on, with what picking its original needs. */
+    internal fun releaseEntries(rec: JSONObject?): List<Entry> {
+        val out = ArrayList<Entry>()
+        val recordingId = rec.str("id").ifEmpty { null }
+        val recordingCredit = credit(rec)
+        for (rel in rec.arr("releases").objects()) {
             val rg = rel.obj("release-group")?.takeIf { it.length() > 0 } ?: continue
             val rgTitle = rg.str("title").ifEmpty { rel.str("title") }
             if (rgTitle.isEmpty()) continue
             val types = rg.arr("secondary-types").items().map { it.toString() }
-            if ("Compilation" in types && "Soundtrack" !in types) continue
-            if (types.any { it in SKIP_TYPES }) continue
             var priority = when (rg.str("primary-type")) {
                 "Album" -> if ("Live" in types) 2 else if ("Soundtrack" in types) 1 else 0
                 "EP" -> 3
@@ -134,38 +146,55 @@ class ReleaseLookup(
                 else -> 5
             }
             val lower = rgTitle.lowercase(Locale.ROOT)
-            if (LIVE_TITLE.containsMatchIn(lower) || DATE_TITLE.containsMatchIn(lower)) priority = maxOf(priority, 2)
+            // Only the type marks a concert: titles like "Tour de Force" are studio albums too.
+            val live = "Live" in types || isLiveRecording(rec)
+            if (live || LIVE_RG_TITLE.containsMatchIn(lower)) priority = maxOf(priority, 2)
             if (BAD_TITLE_WORDS.any { it.containsMatchIn(lower) } && "fever" !in lower) priority += 5
-            val status = rel.str("status")
-            if (status.isNotEmpty() && status != "Official" && status != "Promotion") priority += 5
             val date = rg.str("first-release-date").ifEmpty { rel.str("date") }.ifEmpty { "9999" }
             val year = date.take(4).takeIf { y -> y.isNotEmpty() && y.all { it.isDigit() } }?.toInt() ?: 9999
             val (track, total, disc) = trackInfo(rel, recordingId)
-            out.add(Entry(priority, year, Release(
-                album = rgTitle,
-                year = year.takeIf { it != 9999 },
-                releaseGroupId = rg.str("id").ifEmpty { null },
-                releaseId = rel.str("id").ifEmpty { null },
-                albumArtist = credit(rel) ?: recordingCredit,
-                trackNumber = track,
-                trackTotal = total,
-                discNumber = disc,
-                isSoundtrack = "Soundtrack" in types || priority == 1,
-            )))
+            out.add(Entry(
+                priority, year,
+                // Bootlegs, promos, pseudo-releases and releases without a status are never picked.
+                official = rel.str("status") == "Official",
+                original = !("Compilation" in types && "Soundtrack" !in types) && types.none { it in SKIP_TYPES },
+                live = live,
+                release = Release(
+                    album = rgTitle,
+                    year = year.takeIf { it != 9999 },
+                    releaseGroupId = rg.str("id").ifEmpty { null },
+                    releaseId = rel.str("id").ifEmpty { null },
+                    albumArtist = credit(rel) ?: recordingCredit,
+                    trackNumber = track,
+                    trackTotal = total,
+                    discNumber = disc,
+                    isSoundtrack = "Soundtrack" in types,
+                ),
+            ))
         }
+        return out
     }
 
-    /** The earliest proper album/EP/single the recording appeared on, or null. */
+    /**
+     * The official release a recording first came out on, or null when that can't be told
+     * safely. A track whose album tag is a real release of the song stays there unless that's a
+     * compilation. A live track is never moved: other releases of the song are the studio
+     * version or other concerts.
+     */
     fun originalRelease(
         artist: String, title: String, mbTrackId: String? = null, duration: Double? = null,
-        altTitles: List<String> = emptyList(),
+        altTitles: List<String> = emptyList(), album: String? = null,
     ): Release? = try {
-        val entries = ArrayList<Entry>()
+        var live = (listOf(title) + altTitles).any { LIVE_TRACK_TITLE.containsMatchIn(it) } ||
+            LIVE_ALBUM.containsMatchIn(album ?: "")
+        var matched: List<Entry> = emptyList()
         if (!mbTrackId.isNullOrBlank()) {
             val rec = mb("recording/${mbTrackId.trim()}", "inc" to "releases+release-groups+media+artist-credits")
-            if (rec != null) parseReleases(rec.arr("releases").objects(), rec.str("id"), credit(rec), entries)
+            matched = releaseEntries(rec)
+            live = live || isLiveRecording(rec)
         }
-        if (entries.isEmpty()) {
+        val found = ArrayList<Entry>()
+        if (originals(matched, live).isEmpty() || (!album.isNullOrEmpty() && albumTagEntries(matched, album).isEmpty())) {
             val query = "artist:\"${lucene(artist)}\" AND recording:\"${lucene(title)}\""
             val data = mb("recording/", "query" to query, "limit" to 100)
             for (rec in data.arr("recordings").objects()) {
@@ -174,16 +203,10 @@ class ReleaseLookup(
                 // pick below makes such strays win, so verify first.
                 if (!isSameTitle(rec.str("title"), listOf(title) + altTitles)) continue
                 if (!sameRecordingLength(rec, duration)) continue
-                parseReleases(rec.arr("releases").objects(), rec.str("id"), credit(rec), entries)
+                found += releaseEntries(rec)
             }
         }
-        if (entries.isEmpty()) {
-            null
-        } else {
-            val earliest = entries.minOf { it.year }
-            entries.sortedBy { it.year }.filter { it.year <= earliest + 3 }
-                .sortedWith(compareBy({ it.priority }, { it.year })).first().release
-        }
+        pickOriginal(matched, found, album, live)
     } catch (e: Exception) {
         log("[mb] lookup failed: $e")
         null
@@ -281,4 +304,36 @@ class ReleaseLookup(
         if (cover != null) log("[cover] ${cover.source} ${cover.width}x${cover.height}")
         return cover
     }
+}
+
+/** Official non-compilation releases; concerts only for a live track. */
+internal fun originals(entries: List<Entry>, live: Boolean) = entries.filter { it.official && it.original && it.live == live }
+
+/** The releases whose title is the album tag (best match only). */
+internal fun albumTagEntries(entries: List<Entry>, album: String?): List<Entry> {
+    val target = cleanAlbumName(album ?: "")
+    if (target.isEmpty()) return emptyList()
+    val scored = entries.map { ratio(cleanAlbumName(it.release.album), target) to it }
+    val best = scored.maxOfOrNull { it.first } ?: 0.0
+    return if (best >= ALBUM_TAG_MATCH) scored.filter { it.first == best }.map { it.second } else emptyList()
+}
+
+/** Earliest era (first release + 3 years), albums before EPs/singles, then by year. */
+internal fun earliestOriginal(entries: List<Entry>): Entry? {
+    if (entries.isEmpty()) return null
+    val earliest = entries.minOf { it.year }
+    return entries.filter { it.year <= earliest + 3 }.minWithOrNull(compareBy({ it.priority }, { it.year }))
+}
+
+internal fun pickOriginal(matched: List<Entry>, found: List<Entry>, album: String?, liveTrack: Boolean): Release? {
+    var live = liveTrack
+    val onAlbum = albumTagEntries(matched + found, album)
+    if (onAlbum.isNotEmpty()) {
+        val kept = onAlbum.filter { it.official && it.original }
+        if (kept.isNotEmpty()) return earliestOriginal(kept)?.release
+        if (onAlbum.none { it.official }) return null // a bootleg: never moved to, nor away from
+        live = live || onAlbum.any { it.live } // an official compilation
+    }
+    if (live) return null
+    return earliestOriginal(originals(matched, false).ifEmpty { originals(found, false) })?.release
 }

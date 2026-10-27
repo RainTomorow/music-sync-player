@@ -202,4 +202,98 @@ class ReleaseTest {
         val p = AutoTagger(web).lookup(TrackTags(title = "Song"))
         assertTrue(p.isEmpty && web.calls.isEmpty())
     }
+
+    // Iron Harbor "Paper and Silver" as MusicBrainz lists it (trimmed); upstream bot.py tests.
+    private fun mbRelease(album: String, date: String, status: String? = "Official", type: String = "Album",
+                          vararg types: String, rgId: String? = null) =
+        json("status" to status, "release-group" to json("id" to (rgId ?: "rg-$album"), "title" to album,
+            "primary-type" to type, "secondary-types" to jsonArray(*types), "first-release-date" to date))
+
+    private fun mbRecording(id: String, title: String, length: Int?, releases: List<JSONObject>, disambiguation: String = "") =
+        json("id" to id, "score" to 100, "title" to title, "length" to length, "disambiguation" to disambiguation,
+            "releases" to jsonArray(*releases.toTypedArray()))
+
+    private val lisbon = mbRecording("cb75334c", "Paper and Silver", null,
+        listOf(mbRelease("Brothers in Lisbon", "2005", "Bootleg", "Album", "Live", rgId = "rg-lisbon")),
+        "live, 1986-04-26: Coliseum, Lisbon, Portugal")
+    private val romeoAndJuliet = listOf(
+        lisbon,
+        mbRecording("01cf325d", "Paper and Silver", 497693, listOf(
+            mbRelease("Mercury: Iron Harbor Live", "1984-03", "Official", "Album", "Live", rgId = "rg-mercury"),
+            mbRelease("Mercury: Iron Harbor Live, Part One", "1984-03", "Official", "Album", "Live", rgId = "rg-mercury-1")),
+            "live, 1983-07: Riverside Hall, London, UK"),
+        mbRecording("4d75c61b", "Paper and Silver", 359400, listOf(mbRelease("Night Engines", "1980-10-17"))),
+        mbRecording("ce4c9213", "Paper and Silver", 605973, listOf(mbRelease("On the Road", "1993-05-10", "Official", "Album", "Live")),
+            "live, 1992-05: Arènes de Nîmes"),
+    )
+
+    private fun mbWeb(recordings: List<JSONObject>) = object : Http {
+        override fun get(url: String, params: List<Pair<String, String>>, headers: Map<String, String>): HttpResponse? {
+            val id = url.removePrefix("${MB_ROOT}recording/")
+            val payload = if (id.isEmpty()) json("recordings" to jsonArray(*recordings.toTypedArray()))
+            else recordings.firstOrNull { it.getString("id") == id } ?: return null
+            return HttpResponse(200, payload.toString().toByteArray())
+        }
+    }
+
+    @Test
+    fun liveTrackKeepsItsAlbumWhenMatchedToABootleg() {
+        val r = ReleaseLookup(mbWeb(romeoAndJuliet), sleep = {})
+            .originalRelease("Iron Harbor", "Paper & Silver", "cb75334c", 500.0, album = "Mercury: Iron Harbor Live")!!
+        assertEquals("Mercury: Iron Harbor Live" to 1984, r.album to r.year)
+    }
+
+    @Test
+    fun liveTrackIsNeverMovedToTheStudioAlbumOrAnotherConcert() {
+        val l = ReleaseLookup(mbWeb(romeoAndJuliet), sleep = {})
+        assertNull(l.originalRelease("Iron Harbor", "Paper and Silver (Live)", duration = 360.0))
+        assertNull(l.originalRelease("Iron Harbor", "Paper and Silver - Live at Wembley", duration = 360.0))
+        assertNull(l.originalRelease("Iron Harbor", "Paper and Silver", duration = 360.0, album = "Live in Concert"))
+        assertNull(l.originalRelease("Iron Harbor", "Paper and Silver", "ce4c9213", 360.0))
+        assertNull(l.originalRelease("Iron Harbor", "Paper and Silver", duration = 460.0))
+        assertEquals("Night Engines", l.originalRelease("Iron Harbor", "Paper and Silver", duration = 360.0)!!.album)
+    }
+
+    @Test
+    fun albumTagThatIsAReleaseOfTheSongIsKept() {
+        val l = ReleaseLookup(mbWeb(listOf(
+            mbRecording("r-1", "Song", 200000, listOf(mbRelease("First Album", "1980"), mbRelease("Greatest Hits", "1990", "Official", "Album", "Compilation"))),
+            mbRecording("r-2", "Song", 201000, listOf(mbRelease("Second Album", "1983"))),
+            mbRecording("r-3", "Song", 200000, listOf(mbRelease("Basement Tapes", "1979", "Bootleg"))),
+        )), sleep = {})
+        fun original(album: String) = l.originalRelease("Band", "Song", duration = 200.0, album = album)?.album
+        assertEquals("Second Album", original("Second Album"))
+        assertEquals("Second Album", original("Second Album (2011 Remaster)"))
+        assertEquals("First Album", original("Greatest Hits"))
+        assertEquals("First Album", original("Not On MusicBrainz"))
+        assertNull(original("Basement Tapes"))
+    }
+
+    @Test
+    fun instrumentalPolicyMatchesThePiTagger() {
+        val web = FakeWeb(linkedMapOf(LRCLIB_SEARCH to always(jsonArray(json("id" to 1, "artistName" to "Artist",
+            "trackName" to "Song", "duration" to 215.0, "instrumental" to true)))))
+        val t = AutoTagger(web)
+        val opts = AutoTagOptions(release = false, cover = false, genre = false)
+        assertEquals(INSTRUMENTAL_LYRICS, t.lookup(TrackTags(title = "Song", artist = "Artist", duration = 215.0), opts).values[Field.LYRICS])
+        assertEquals(INSTRUMENTAL_LYRICS, t.lookup(TrackTags(title = "Song (Instrumental)", artist = "Artist", duration = 215.0), opts).values[Field.LYRICS])
+        val before = web.calls.size
+        assertTrue(t.lookup(TrackTags(title = "Song", artist = "Artist", lyrics = "[Instrumental]", duration = 215.0), opts).values.isEmpty())
+        assertEquals(before, web.calls.size)
+        val kept = t.lookup(TrackTags(title = "Song", artist = "Artist", lyrics = "Line one\nLine two of it", duration = 215.0), opts)
+        assertNull(kept.values[Field.LYRICS])
+        assertTrue(kept.log.any { "but kept the file's lyrics" in it })
+    }
+
+    @Test
+    fun tagsNamingAnotherSongAreNotTrustedInBatches() {
+        val web = FakeWeb(linkedMapOf())
+        val tags = TrackTags(title = "Velvet glitcH", artist = "Tera feat. NOVA", albumArtist = "VXLPRT",
+            fileName = "VXLPRT - Quiet Collateral - 04 Classic Velvet Robbery.flac", duration = 227.0)
+        val batch = AutoTagger(web).lookup(tags, AutoTagOptions(onlyMissing = true))
+        assertEquals("VXLPRT" to "Classic Velvet Robbery", batch.identityConflict)
+        assertTrue(batch.values.isEmpty() && web.calls.isEmpty())
+        val editor = AutoTagger(web).lookup(tags, AutoTagOptions(release = false, cover = false, genre = false))
+        assertEquals("VXLPRT" to "Classic Velvet Robbery", editor.values[Field.ARTIST] to editor.values[Field.TITLE])
+    }
 }

@@ -71,7 +71,9 @@ import com.musicsync.autotag.Candidate
 import com.musicsync.autotag.Field
 import com.musicsync.autotag.LyricsKind
 import com.musicsync.autotag.Proposal
+import com.musicsync.autotag.INSTRUMENTAL_LYRICS
 import com.musicsync.autotag.fmtTime
+import com.musicsync.autotag.isInstrumentalMarker
 import com.musicsync.autotag.isSynced
 import com.musicsync.autotag.lastStampMs
 import com.musicsync.autotag.lrcLines
@@ -172,7 +174,7 @@ class TagEditorActivity : BaseComposeActivity() {
     }
 
     private fun currentTags() = TagSnapshot(values.toMap(), cover?.let { Picture(it, "image/*") }, info)
-        .toTrackTags(item?.mediaMetadata?.durationMs)
+        .toTrackTags(item?.mediaMetadata?.durationMs, item?.getFile()?.name)
 
     private fun autoFill() {
         lifecycleScope.launch {
@@ -349,6 +351,7 @@ class TagEditorActivity : BaseComposeActivity() {
         val durationMs = info?.durationSec?.let { (it * 1000).toLong() } ?: item?.mediaMetadata?.durationMs
         val status = when {
             text.isBlank() -> "No lyrics"
+            isInstrumentalMarker(text) -> "Marked instrumental"
             synced -> "Synced · ${lrcLines(text).size} timed lines"
             else -> "Plain lyrics"
         }
@@ -364,6 +367,9 @@ class TagEditorActivity : BaseComposeActivity() {
             Text("Timestamps run past the end of the track (${fmtTime(late / 1000.0)} > ${fmtTime(durationMs!! / 1000.0)}): " +
                 "these lyrics are for a longer version.", color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
+        }
+        if (text.isBlank()) {
+            AssistChip(onClick = { values[TagField.LYRICS] = INSTRUMENTAL_LYRICS }, label = { Text("♪ Mark instrumental") })
         }
         if (synced) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -400,6 +406,10 @@ class TagEditorActivity : BaseComposeActivity() {
             title = { Text("Found online") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    p.identityConflict?.let {
+                        Text("The tags look like another song: the filename and album artist say ${it.first} – ${it.second}.",
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     p.release?.let { Text("MusicBrainz: ${it.album} (${it.year ?: "?"})", style = MaterialTheme.typography.bodySmall) }
                     if (p.cover != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { takeCover = !takeCover }) {
@@ -414,7 +424,9 @@ class TagEditorActivity : BaseComposeActivity() {
                             Checkbox(checked[f] ?: false, { checked[f] = it })
                             Column(Modifier.padding(top = 12.dp)) {
                                 Text(FIELD_LABELS.getValue(f.toTagField()), style = MaterialTheme.typography.labelMedium)
-                                val shown = if (f == Field.LYRICS) {
+                                val shown = if (f == Field.LYRICS && v == INSTRUMENTAL_LYRICS) {
+                                    "$INSTRUMENTAL_LYRICS (no vocals: ${p.log.lastOrNull { it.startsWith("[lyrics]") } ?: "title says so"})"
+                                } else if (f == Field.LYRICS) {
                                     val l = p.lyrics
                                     "${l?.kind?.name?.lowercase() ?: ""} lyrics from ${l?.source ?: "?"} (${l?.artist} – ${l?.title}), " +
                                         "${v.lines().size} lines"

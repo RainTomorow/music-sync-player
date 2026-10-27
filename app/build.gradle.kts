@@ -302,6 +302,8 @@ aboutLibraries {
     license {
         strictMode = com.mikepenz.aboutlibraries.plugin.StrictMode.FAIL
         allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "LGPL-2.1-or-later")
+        // jaudiotagger's POM only says "LGPL" (it is LGPL-2.1-or-later, see config/libraries).
+        allowedLicensesMap.put("lgpl", listOf("net.jthink:jaudiotagger"))
     }
 }
 

@@ -104,12 +104,13 @@ object SongFiles {
     }
 }
 
-fun TagSnapshot.toTrackTags(durationMs: Long?): TrackTags = TrackTags(
+fun TagSnapshot.toTrackTags(durationMs: Long?, fileName: String? = null): TrackTags = TrackTags(
     title = this[TagField.TITLE], artist = this[TagField.ARTIST], album = this[TagField.ALBUM],
     albumArtist = this[TagField.ALBUM_ARTIST], date = this[TagField.DATE], track = this[TagField.TRACK],
     disc = this[TagField.DISC], genre = this[TagField.GENRE], lyrics = this[TagField.LYRICS],
     hasCover = cover != null,
     duration = info?.durationSec?.takeIf { it > 0 } ?: durationMs?.let { it / 1000.0 },
+    fileName = fileName,
 )
 
 fun com.musicsync.autotag.Field.toTagField(): TagField = TagField.valueOf(name)

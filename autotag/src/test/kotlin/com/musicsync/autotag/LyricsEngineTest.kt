@@ -131,10 +131,53 @@ class LyricsEngineTest {
     }
 
     @Test
-    fun instrumentalStopsTheSearch() {
+    fun instrumentalNeedsEverySourceToAgree() {
         val (f, web) = finder(LRCLIB_SEARCH to always(jsonArray(lrcItem(1, "Artist", "Song", 215.0, null, null, instrumental = true))))
-        assertEquals(LyricsKind.INSTRUMENTAL, f.find(listOf("Artist"), listOf("Song"), "", 216.0)!!.kind)
-        assertEquals(0, web.count(NETEASE_SEARCH))
+        assertEquals(LyricsKind.INSTRUMENTAL, f.find(listOf("Artist"), listOf("Song"), "", 216.0, syncedOnly = true)!!.kind)
+        assertTrue(web.count(NETEASE_SEARCH) > 0 && web.count(GENIUS_SEARCH) > 0)
+    }
+
+    @Test
+    fun instrumentalFlagAndLyricsElsewhereGiveNeither() {
+        val flagged = always(jsonArray(lrcItem(1, "Artist", "Song", 215.0, null, null, instrumental = true)))
+        val log = ArrayList<String>()
+        val web = FakeWeb(linkedMapOf(
+            LRCLIB_SEARCH to flagged,
+            NETEASE_SEARCH to always(json("result" to json("songs" to jsonArray(json("id" to 11, "name" to "Song",
+                "artists" to jsonArray(json("name" to "Artist")), "album" to json("name" to "LP"), "duration" to 215000))))),
+            NETEASE_LYRIC to always(json("lrc" to json("lyric" to SYNCED))),
+        ))
+        assertNull(LyricsFinder(web) { log.add(it) }.find(listOf("Artist"), listOf("Song"), "", 215.0))
+        assertTrue("[lyrics] lrclib marks it instrumental but netease has lyrics: using neither" in log)
+        val search = json("response" to json("sections" to jsonArray(json("type" to "song", "hits" to jsonArray(
+            json("type" to "song", "result" to json("id" to 2, "title" to "Song", "primary_artist" to json("name" to "Artist"),
+                "url" to "https://genius.com/Artist-song-lyrics", "lyrics_state" to "complete")))))))
+        val (f2, _) = finder(LRCLIB_SEARCH to flagged, GENIUS_SEARCH to always(search),
+            "https://genius.com/Artist-song-lyrics" to always(GENIUS_PAGE))
+        assertNull(f2.find(listOf("Artist"), listOf("Song"), "", 215.0, syncedOnly = true))
+    }
+
+    @Test
+    fun instrumentalFlagNeedsTheExactTrack() {
+        val (f, _) = finder(LRCLIB_SEARCH to always(jsonArray(lrcItem(1, "Artist", "Songs", 215.0, null, null, instrumental = true))))
+        assertNull(f.find(listOf("Artist"), listOf("Song"), "", 215.0))
+        val (g, _) = finder(LRCLIB_SEARCH to always(jsonArray(lrcItem(1, "Artist", "Song", 215.0, null, null, instrumental = true,
+            album = "Song (Instrumental Version)"))))
+        assertNull(g.find(listOf("Artist"), listOf("Song"), "", 215.0))
+        assertEquals(LyricsKind.INSTRUMENTAL, g.find(listOf("Artist"), listOf("Song"), "Song (Instrumental Version)", 215.0)!!.kind)
+    }
+
+    @Test
+    fun instrumentalTitles() {
+        for (t in listOf("Song (Instrumental)", "Song [Inst.]", "Song - Instrumental Version", "Song (Instrumental ver.)",
+            "Song (feat. X) [Instrumental]", "Song (Original Instrumental Mix)", "Песня (инструментал)", "曲 (インスト)")) {
+            assertTrue(isInstrumentalTitle(t), t)
+        }
+        for (t in listOf("Song (Karaoke Version)", "Song (Off Vocal)", "Song (Live at the Smithsonian Inst.)",
+            "Instrumental", "Instrumental Love", "Song", null)) {
+            assertTrue(!isInstrumentalTitle(t), t)
+        }
+        assertTrue(isInstrumentalMarker("[Instrumental]") && isInstrumentalMarker(" инструментал ") && !isInstrumentalMarker("Instrumental break\nla"))
     }
 
     @Test
