@@ -18,7 +18,6 @@
 package org.akanework.gramophone.ui
 
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.app.NotificationManager
 import android.app.SearchManager
 import android.app.assist.AssistContent
@@ -48,7 +47,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -59,9 +57,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks
 import androidx.fragment.app.commit
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import org.akanework.gramophone.plus.PlaylistWatcher
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -76,12 +72,10 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.akanework.gramophone.BuildConfig
@@ -103,7 +97,6 @@ import org.akanework.gramophone.ui.fragments.GeneralSubFragment
 import org.akanework.gramophone.ui.fragments.SearchFragment
 import org.akanework.gramophone.ui.fragments.ViewPagerFragment
 import org.nift4.mediastorecompat.MediaStoreCompat
-import uk.akane.libphonograph.dynamicitem.Favorite
 import uk.akane.libphonograph.manipulator.ItemManipulator
 import uk.akane.libphonograph.manipulator.PlaylistSerializer
 import uk.akane.libphonograph.manipulator.PlaylistSerializer.Entry
@@ -124,8 +117,6 @@ class MainActivity : BaseActivity() {
         const val PLAYBACK_AUTO_START_FOR_FGS = "AutoStartFgs"
         const val PLAYBACK_AUTO_PLAY_ID = "AutoStartId"
         const val PLAYBACK_AUTO_PLAY_POSITION = "AutoStartPos"
-        const val FAVORITE_ENTRY = "FavoriteEntry"
-        const val FAVORITE_STATE = "FavoriteState"
     }
 
     // Import our viewModels.
@@ -140,16 +131,16 @@ class MainActivity : BaseActivity() {
         private set
     private lateinit var intentSenderDelete: ActivityResultLauncher<IntentSenderRequest>
     private lateinit var addToPlaylistIntentSender: ActivityResultLauncher<IntentSenderRequest>
-    private lateinit var markIsFavoriteStatusIntentSender: ActivityResultLauncher<IntentSenderRequest>
     private var pendingPlaylistRequest: Bundle? = null
     private var pendingDeleteRequest: Bundle? = null
-    private var pendingMarkIsFavoriteRequest: Bundle? = null
 
     fun updateLibrary(smartScanFirst: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
                       then: (() -> Unit)? = null) {
         // If library load takes more than 2s, exit splash to avoid ANR
         if (!ready) handler.postDelayed(reportFullyDrawnRunnable, 2000)
         CoroutineScope(Dispatchers.Default).launch {
+            // Pick up .m3u files that music-sync or a file manager changed since the last launch.
+            PlaylistWatcher.sync(this@MainActivity)
             if (smartScanFirst)
                 MediaStoreCompat.smartScan(this@MainActivity.gramophoneApplication)
             this@MainActivity.gramophoneApplication.reader.refresh()
@@ -169,23 +160,11 @@ class MainActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         lifecycle.addObserver(controllerViewModel)
         enableEdgeToEdgeProperly()
-        // Pick up .m3u files that music-sync or a file manager changed while we were away.
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (true) {
-                    PlaylistWatcher.sync(this@MainActivity)
-                    delay(60_000)
-                }
-            }
-        }
         if (savedInstanceState?.containsKey("AddToPlaylistPendingRequest") == true) {
             pendingPlaylistRequest = savedInstanceState.getBundle("AddToPlaylistPendingRequest")
         }
         if (savedInstanceState?.containsKey("DeletePendingRequest") == true) {
             pendingDeleteRequest = savedInstanceState.getBundle("DeletePendingRequest")
-        }
-        if (savedInstanceState?.containsKey("pendingMarkIsFavoriteRequest") == true) {
-            pendingMarkIsFavoriteRequest = savedInstanceState.getBundle("pendingMarkIsFavoriteRequest")
         }
         intentSenderDelete =
             registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -203,15 +182,6 @@ class MainActivity : BaseActivity() {
                 pendingPlaylistRequest = null
                 CoroutineScope(Dispatchers.Default).launch {
                     doAddToPlaylist(it.resultCode, req)
-                }
-            }
-        markIsFavoriteStatusIntentSender =
-            registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-                val req = pendingMarkIsFavoriteRequest
-                    ?: throw IllegalStateException("pending favorite request is null")
-                pendingMarkIsFavoriteRequest = null
-                CoroutineScope(Dispatchers.Default).launch {
-                    doMarkIsFavoriteStatus(it.resultCode, req)
                 }
             }
         // TODO: should Activity.setMediaController() or Activity.setVolumeControlStream() be
@@ -262,10 +232,11 @@ class MainActivity : BaseActivity() {
                 PERMISSION_READ_MEDIA_AUDIO,
             )
         } else {
-            // If all permissions are granted, we can update library now.
-            if (!this@MainActivity.reader.hadFirstRefresh) {
+            // Scan once per app launch (a fresh activity, even if the process survived); never in
+            // the background. Recreation (rotation, theme) reuses the loaded library.
+            if (!this@MainActivity.reader.hadFirstRefresh || savedInstanceState == null) {
                 updateLibrary()
-            } else onLibraryLoaded() // <-- when recreating activity due to rotation
+            } else onLibraryLoaded()
         }
         // ViewPagerFragment will call reportFullyDrawn itself, for every other fragment we'll handle it
         // (this will happen on activity recreation with non-empty fragment backstack)
@@ -319,8 +290,7 @@ class MainActivity : BaseActivity() {
                     .setTitle(R.string.add_to_playlist)
                     .setIcon(R.drawable.ic_playlist_play)
                     .setItems((playlists.map {
-                        if (it is Favorite) getString(R.string.playlist_favourite) else
-                            it.title ?: it.path?.absolutePath ?: it.id.toString()
+                        it.title ?: it.path?.absolutePath ?: it.id.toString()
                     } + getString(R.string.create_playlist)).toTypedArray())
                     { _, item ->
                         if (playlists.size == item) {
@@ -371,40 +341,6 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    fun markIsFavoriteStatus(songs: List<Entry>, favorite: Boolean) {
-        CoroutineScope(Dispatchers.Default).launch {
-            val uri = gramophoneApplication.reader.playlistListFlow.map { it.find { p -> p is
-                    Favorite } }.first()?.id?.let {
-                    ContentUris.withAppendedId(@Suppress("deprecation")
-                    MediaStore.Audio.Playlists.EXTERNAL_CONTENT_URI, it)
-                }
-            val data = Bundle().apply {
-                putParcelableArrayList("Songs", ArrayList(songs))
-                putParcelable("Uri", uri)
-                putBoolean("Favorite", favorite)
-            }
-            val token = if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                MediaStoreCompat.needRequestAdoption(this@MainActivity, uri)
-            } else if (uri != null) {
-                MediaStoreCompat.needRequestBytesWrite(this@MainActivity, uri)
-            } else {
-                MediaStoreCompat.needRequestCreate(this@MainActivity,
-                    ItemManipulator.getDefaultPlaylistFile(
-                        ItemManipulator.FAVORITES).path)
-            }
-            if (token != null) {
-                pendingMarkIsFavoriteRequest = data
-                val pendingIntent = MediaStoreCompat.createWriteRequest(this@MainActivity,
-                    listOf(token))
-                markIsFavoriteStatusIntentSender.launch(
-                    IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-                )
-            } else {
-                doMarkIsFavoriteStatus(RESULT_OK, data)
-            }
-        }
-    }
-
     fun runIntentForDelete(intent: IntentSender, bundle: Bundle) {
         try {
             intentSenderDelete.launch(IntentSenderRequest.Builder(intent).build())
@@ -416,53 +352,6 @@ class MainActivity : BaseActivity() {
                     this@MainActivity, RESULT_FIRST_USER,
                     null, bundle
                 )
-            }
-        }
-    }
-
-    private suspend fun doMarkIsFavoriteStatus(resultCode: Int, data: Bundle) {
-        if (resultCode == RESULT_OK) {
-            var uriIn = BundleCompat.getParcelable(data, "Uri", Uri::class.java)
-            if (uriIn != null) {
-                uriIn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    MediaStoreCompat.adoptFile(this@MainActivity, uriIn)
-                } else uriIn
-            }
-            val songs = BundleCompat.getParcelableArrayList(data, "Songs",
-                Entry::class.java)!!
-            val favorite = data.getBoolean("Favorite")
-            try {
-                val uri = uriIn ?: ItemManipulator.createPlaylist(this,
-                    ItemManipulator.getDefaultPlaylistFile(ItemManipulator.FAVORITES))
-                val readback = if (uriIn != null) ItemManipulator.readbackPlaylist(this,
-                    uri) else PlaylistSerializer.Playlist.create()
-                val newSongs = readback.copy(entries = if (favorite) {
-                    readback.entries + songs
-                } else {
-                    readback.entries.filter { songs.find { candidate -> candidate.fuzzyEquals(it) } == null }
-                })
-                ItemManipulator.setPlaylistContent(this, uri, newSongs,
-                    uriIn == null)
-            } catch (e: Exception) {
-                Log.e("MainActivity", Log.getThrowableString(e)!!)
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        getString(
-                            R.string.edit_favorites_failed,
-                            e.javaClass.name + ": " + e.message
-                        ),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        } else {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(
-                    this@MainActivity,
-                    getString(R.string.edit_favorites_failed, "$resultCode"),
-                    Toast.LENGTH_LONG
-                ).show()
             }
         }
     }
@@ -513,9 +402,6 @@ class MainActivity : BaseActivity() {
         }
         if (pendingDeleteRequest != null) {
             outState.putBundle("DeletePendingRequest", pendingDeleteRequest)
-        }
-        if (pendingMarkIsFavoriteRequest != null) {
-            outState.putBundle("pendingMarkIsFavoriteRequest", pendingMarkIsFavoriteRequest)
         }
     }
 
@@ -572,11 +458,6 @@ class MainActivity : BaseActivity() {
                 dispose()
             }
         }
-        IntentCompat.getParcelableExtra(intent, FAVORITE_ENTRY, Entry::class.java)
-            ?.let {
-                val state = intent.getBooleanExtra(FAVORITE_STATE, false)
-                markIsFavoriteStatus(listOf(it), state)
-            }
         if (intent.action == Intent.ACTION_VIEW) {
             val id = intent.getStringExtra("playlist")?.toLongOrNull()
             if (id != null) {

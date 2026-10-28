@@ -18,12 +18,6 @@
     <!-- Read music files (Android 13 and later) (includes .lrc and thumbnails) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"
         android:minSdkVersion="33" />
-    <!-- Read cover files, this is never requested by UI but exists for users who want it -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"
-        android:minSdkVersion="33"
-        tools:ignore="PhotoAndVideoPolicy" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
-        android:minSdkVersion="34" />
     <!-- Read music files, .lrc files and cover files (Android 12 and earlier) -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -39,9 +33,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
         android:minSdkVersion="34" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Online auto-tagging (lyrics, MusicBrainz, cover art) -->
+    <!-- Online auto-tagging (lyrics, MusicBrainz, cover art); nothing else uses the network -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Bluetooth device information -->
     <uses-permission android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
@@ -279,19 +272,11 @@
             android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <activity
-            android:name=".ui.fragments.settings.PlayerSettingsActivity"
-            android:exported="false" />
-
-        <activity
             android:name=".ui.fragments.settings.LyricSettingsActivity"
             android:exported="false" />
 
         <activity
             android:name=".ui.fragments.settings.ReplayGainSettingsActivity"
-            android:exported="false" />
-
-        <activity
-            android:name=".ui.fragments.settings.AboutSettingsActivity"
             android:exported="false" />
 
         <activity
@@ -311,28 +296,17 @@
             android:exported="false" />
 
         <activity
-            android:name=".ui.fragments.settings.ExperimentalSettingsActivity"
-            android:exported="false" />
-
-        <activity
-            android:name=".ui.fragments.settings.ContributorsSettingsActivity"
-            android:exported="false" />
-
-        <activity
             android:name=".plus.TagEditorActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".plus.AutoTagActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="false" />
 
         <activity
             android:name=".ui.fragments.settings.BlacklistSettingsActivity"
-            android:exported="false" />
-
-        <activity
-            android:name=".ui.fragments.settings.OssLicensesSettingsActivity"
             android:exported="false" />
 
         <!-- allow multi-resume for some Android 9 devices in multi-window -->

@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.akanework.gramophone.R
+import org.akanework.gramophone.plus.AutoTagActivity
 import org.akanework.gramophone.logic.clone
 import org.akanework.gramophone.logic.enableEdgeToEdgePaddingListener
 import org.akanework.gramophone.logic.needsManualSnackBarInset
@@ -189,6 +190,10 @@ class ViewPagerFragment : BaseFragment(true) {
 
                 R.id.settings -> {
                     activity.startActivity(Intent(activity, MainSettingsActivity::class.java))
+                }
+
+                R.id.auto_tag -> {
+                    AutoTagActivity.start(activity)
                 }
 
                 R.id.shuffle -> {

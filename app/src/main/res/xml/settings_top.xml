@@ -27,10 +27,10 @@
 
     <Preference
         android:icon="@drawable/ic_play_arrow"
-        android:key="player"
+        android:key="lyrics"
         android:layout="@layout/preference_basic"
-        android:summary="@string/settings_player_ui_summary"
-        android:title="@string/settings_player_ui" />
+        android:summary="@string/fork_lyrics_settings_summary"
+        android:title="@string/settings_lyric" />
 
     <Preference
         android:icon="@drawable/ic_manufacturing"
@@ -61,19 +61,5 @@
         android:layout="@layout/preference_basic"
         android:summary="@string/settings_player_options_summary"
         android:title="@string/settings_player_options" />
-
-    <Preference
-        android:icon="@drawable/ic_experiment"
-        android:key="experimental"
-        android:layout="@layout/preference_basic"
-        android:summary="@string/settings_experimental_settings_summary"
-        android:title="@string/settings_experimental_settings" />
-
-    <Preference
-        android:icon="@drawable/ic_info"
-        android:key="about"
-        android:layout="@layout/preference_basic"
-        android:summary="@string/settings_about_gramophone"
-        android:title="@string/settings_about_app" />
 
 </PreferenceScreen>

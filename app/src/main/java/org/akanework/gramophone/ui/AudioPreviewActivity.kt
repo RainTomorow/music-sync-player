@@ -18,7 +18,6 @@
 package org.akanework.gramophone.ui
 
 import android.content.Intent
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -30,7 +29,6 @@ import android.system.ErrnoException
 import android.system.Os
 import android.view.View
 import android.widget.ImageView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.OptIn
@@ -49,11 +47,11 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.Log
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.mp3.Mp3Extractor
-import androidx.preference.PreferenceManager
 import coil3.load
 import coil3.request.error
 import com.google.android.material.button.MaterialButton
@@ -64,7 +62,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.akanework.gramophone.R
-import org.akanework.gramophone.logic.getBooleanStrict
 import org.akanework.gramophone.logic.getStringStrict
 import org.akanework.gramophone.logic.hasAudioPermission
 import org.akanework.gramophone.logic.hasScopedStorageV1
@@ -81,7 +78,6 @@ import org.akanework.gramophone.logic.utils.exoplayer.GramophoneExtractorsFactor
 import org.akanework.gramophone.logic.utils.exoplayer.GramophoneMediaSourceFactory
 import org.akanework.gramophone.logic.utils.exoplayer.GramophoneRenderFactory
 import org.akanework.gramophone.ui.components.FullBottomSheet.Companion.SLIDER_UPDATE_INTERVAL
-import org.akanework.gramophone.ui.components.SquigglyProgress
 import uk.akane.libphonograph.toUriCompat
 import java.io.File
 
@@ -101,9 +97,7 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
     private lateinit var durationTextView: TextView
     private lateinit var albumArt: ImageView
     private lateinit var timeSlider: Slider
-    private lateinit var timeSeekbar: SeekBar
     private lateinit var playPauseButton: MaterialButton
-    private lateinit var progressDrawable: SquigglyProgress
     private lateinit var openIcon: ImageView
     private lateinit var openText: TextView
 
@@ -122,16 +116,9 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
                 .coerceAtLeast(timeSlider.valueFrom)
             if (!isUserTracking) {
                 timeSlider.value = currentPosition
-                timeSeekbar.progress = currentPosition.toInt()
                 currentPositionTextView.text = convertDurationToTimeStamp(currentPosition.toLong())
             }
             if (runnableRunning) handler.postDelayed(this, 100)
-        }
-    }
-
-    private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        when (key) {
-            "default_progress_bar" -> updateSliderVisibility()
         }
     }
 
@@ -153,32 +140,10 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
         durationTextView = d.findViewById(R.id.duration_text_view)!!
         albumArt = d.findViewById(R.id.album_art)!!
         timeSlider = d.findViewById(R.id.time_slider)!!
-        timeSeekbar = d.findViewById(R.id.slider_squiggly)!!
         playPauseButton = d.findViewById(R.id.play_pause_replay_button)!!
         openIcon = d.findViewById(R.id.open_icon)!!
         openText = d.findViewById(R.id.open_text_view)!!
 
-        prefs.registerOnSharedPreferenceChangeListener(prefChangeListener)
-        updateSliderVisibility()
-
-        val seekBarProgressWavelength =
-            resources.getDimensionPixelSize(R.dimen.media_seekbar_progress_wavelength).toFloat()
-        val seekBarProgressAmplitude =
-            resources.getDimensionPixelSize(R.dimen.media_seekbar_progress_amplitude).toFloat()
-        val seekBarProgressPhase =
-            resources.getDimensionPixelSize(R.dimen.media_seekbar_progress_phase).toFloat()
-        val seekBarProgressStrokeWidth =
-            resources.getDimensionPixelSize(R.dimen.media_seekbar_progress_stroke_width).toFloat()
-
-        timeSeekbar.progressDrawable = SquigglyProgress().also {
-            progressDrawable = it
-            it.waveLength = seekBarProgressWavelength
-            it.lineAmplitude = seekBarProgressAmplitude
-            it.phaseSpeed = seekBarProgressPhase
-            it.strokeWidth = seekBarProgressStrokeWidth
-            it.transitionEnabled = true
-            it.animate = false
-        }
         // TODO de-dupe
         val rgAp = ReplayGainAudioProcessor()
         player = ExoPlayer.Builder(
@@ -191,7 +156,7 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
                 .setEnableAudioOutputPlaybackParameters(true)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER),
             GramophoneMediaSourceFactory(
-                DefaultDataSource.Factory(this),
+                DefaultDataSource.Factory(this, FileDataSource.Factory()), // local only, no network
                 GramophoneExtractorsFactory().also {
                     it.setConstantBitrateSeekingEnabled(true)
                     it.setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
@@ -266,26 +231,6 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
             }
         }
 
-        timeSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    currentPositionTextView.text = convertDurationToTimeStamp(progress.toLong())
-                }
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                isUserTracking = true
-                progressDrawable.animate = false
-            }
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                seekBar?.let {
-                    player.seekTo(it.progress.toLong())
-                }
-                isUserTracking = false
-                progressDrawable.animate = player.isPlaying
-            }
-        })
         openIcon.setOnClickListener(this)
         openText.setOnClickListener(this)
 
@@ -511,20 +456,9 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
     }
 
     override fun onDestroy() {
-        prefs.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
         if (d.isShowing)
             d.dismiss()
         super.onDestroy()
-    }
-
-    private fun updateSliderVisibility() {
-        if (prefs.getBooleanStrict("default_progress_bar", false)) {
-            timeSlider.visibility = View.VISIBLE
-            timeSeekbar.visibility = View.GONE
-        } else {
-            timeSlider.visibility = View.GONE
-            timeSeekbar.visibility = View.VISIBLE
-        }
     }
 
     private fun updatePlayPauseButton() {
@@ -533,9 +467,6 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
                 playPauseButton.icon = AppCompatResources.getDrawable(this, R.drawable.play_anim)
                 playPauseButton.icon.startAnimation()
                 playPauseButton.setTag(R.id.play_next, 1)
-            }
-            if (!isUserTracking) {
-                progressDrawable.animate = true
             }
             if (!runnableRunning) {
                 handler.postDelayed(updateSliderRunnable, SLIDER_UPDATE_INTERVAL)
@@ -547,9 +478,6 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
                     AppCompatResources.getDrawable(this, R.drawable.pause_anim)
                 playPauseButton.icon.startAnimation()
                 playPauseButton.setTag(R.id.play_next, 2)
-            }
-            if (!isUserTracking) {
-                progressDrawable.animate = false
             }
         }
     }
@@ -568,7 +496,6 @@ class AudioPreviewActivity : BaseActivity(), View.OnClickListener {
             ?: player.mediaMetadata.durationMs
         if (duration != null) {
             timeSlider.valueTo = duration.toFloat().coerceAtLeast(1f)
-            timeSeekbar.max = duration.toInt()
             durationTextView.text = convertDurationToTimeStamp(
                 player.contentDuration.let { if (it == C.TIME_UNSET) null else it }
                     ?: player.mediaMetadata.durationMs ?: 0)

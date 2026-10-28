@@ -756,11 +756,7 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
             val sb = SpannableStringBuilder(it.first)
             val speaker = syncedLine?.speaker ?: it.second
             val align =
-                if (prefs.getBooleanStrict("lyric_center", true) || speaker?.isGroup == true)
-                    Layout.Alignment.ALIGN_CENTER
-                else if (speaker?.isVoice2 == true)
-                    Layout.Alignment.ALIGN_OPPOSITE
-                else Layout.Alignment.ALIGN_NORMAL
+                Layout.Alignment.ALIGN_CENTER // Gramophone+: lyrics are always centred
             val tl = syncedLine?.isTranslated == true
             val bg = speaker?.isBackground == true
             // TODO: width limiting to 85% if there is >1 singer

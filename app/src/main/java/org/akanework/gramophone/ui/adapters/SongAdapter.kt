@@ -18,7 +18,6 @@
 package org.akanework.gramophone.ui.adapters
 
 import android.annotation.SuppressLint
-import org.akanework.gramophone.plus.AutoTagActivity
 import org.akanework.gramophone.plus.TagEditorActivity
 import android.content.SharedPreferences
 import android.net.Uri
@@ -285,11 +284,6 @@ class SongAdapter(
 
                 R.id.edit_tags -> {
                     TagEditorActivity.open(mainActivity, item)
-                    true
-                }
-
-                R.id.auto_tag -> {
-                    AutoTagActivity.start(mainActivity, item.mediaMetadata.title?.toString(), listOf(item))
                     true
                 }
 

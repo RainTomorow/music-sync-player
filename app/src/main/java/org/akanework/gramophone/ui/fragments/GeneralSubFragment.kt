@@ -41,8 +41,6 @@ import org.akanework.gramophone.logic.utils.flows.PauseManagingSharedFlow.Compan
 import org.akanework.gramophone.logic.utils.flows.provideReplayCacheInvalidationManager
 import org.akanework.gramophone.ui.adapters.SongAdapter
 import org.akanework.gramophone.ui.adapters.Sorter
-import uk.akane.libphonograph.dynamicitem.Favorite
-import uk.akane.libphonograph.dynamicitem.RecentlyAdded
 import uk.akane.libphonograph.items.Playlist
 
 /**
@@ -129,14 +127,8 @@ class GeneralSubFragment : BaseFragment(true) {
                         replay = 1
                     )
                 title = item.map {
-                    if (it is RecentlyAdded) {
-                        requireContext().getString(R.string.recently_added)
-                    } else if (it is Favorite) {
-                        requireContext().getString(R.string.playlist_favourite)
-                    } else {
-                        it?.title ?: (requireContext().getString(R.string.unknown_playlist)
-                                + if (it != null) " (${it.id} - ${it.path})" else "")
-                    }
+                    it?.title ?: (requireContext().getString(R.string.unknown_playlist)
+                            + if (it != null) " (${it.id} - ${it.path})" else "")
                 }
                 itemList = item.map { it?.songList }
                 rawOrderExposed = Sorter.Type.NaturalOrder

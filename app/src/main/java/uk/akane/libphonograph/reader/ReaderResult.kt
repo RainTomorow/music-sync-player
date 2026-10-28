@@ -24,7 +24,6 @@ import uk.akane.libphonograph.items.Date
 import uk.akane.libphonograph.items.EmptyFileNode
 import uk.akane.libphonograph.items.FileNode
 import uk.akane.libphonograph.items.Genre
-import uk.akane.libphonograph.items.Playlist
 
 data class ReaderResult(
     val songList: List<MediaItem>,
@@ -50,16 +49,3 @@ data class ReaderResult(
     }
 }
 
-data class SimpleReaderResult(
-    val songList: List<MediaItem>,
-    val albumList: List<Album>,
-    val albumArtistList: List<Artist>,
-    val artistList: List<Artist>,
-    val genreList: List<Genre>,
-    val dateList: List<Date>,
-    val playlistList: List<Playlist>,
-    val folderStructure: FileNode,
-    val shallowFolder: FileNode,
-    val folders: Set<String>,
-    val foldersForWhitelist: Set<String>
-)

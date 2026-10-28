@@ -56,7 +56,6 @@ class EndedWorkaroundPlayer(
     exoPlayer: ExoPlayer,
     private val getLyric: () -> SemanticLyrics?,
     val queueBoard: QueueBoard,
-    private val getNotificationLyric: () -> CharSequence? = { null }
 ) : ForwardingSimpleBasePlayer(exoPlayer),
     Player.Listener {
 
@@ -99,8 +98,7 @@ class EndedWorkaroundPlayer(
     }
 
     fun updateLyricNow() {
-        val isNotificationLyricsEnabled = prefs.getBooleanStrict("notification_lyrics", false)
-        if (context.packageName == "com.tencent.qqmusic" || isNotificationLyricsEnabled) {
+        if (context.packageName == "com.tencent.qqmusic") {
             invalidateState()
         }
     }
@@ -121,31 +119,6 @@ class EndedWorkaroundPlayer(
                         .build()
                 )
                 .build()
-        }
-        if (superState.playWhenReady && superState.playbackState != STATE_ENDED && superState.playbackState != STATE_IDLE) {
-            val notifLyric = getNotificationLyric()
-            if (!notifLyric.isNullOrBlank()) {
-                val origTitle = superState.currentMetadata.title?.toString() ?: ""
-                val origArtist = superState.currentMetadata.artist?.toString() ?: ""
-                val subtitle = if (origArtist.isNotBlank() && origTitle.isNotBlank()) {
-                    "$origArtist - $origTitle"
-                } else {
-                    origArtist.ifBlank { origTitle }
-                }
-                val metadataWithLyric = superState.currentMetadata.buildUpon()
-                    .setTitle(notifLyric)
-                    .setArtist(subtitle)
-                    .setDisplayTitle(notifLyric)
-                    .setSubtitle(subtitle)
-                    .build()
-                superState = superState.buildUpon()
-                    .setPlaylist(
-                        superState.timeline,
-                        superState.currentTracks,
-                        metadataWithLyric
-                    )
-                    .build()
-            }
         }
         if (context.packageName == "com.tencent.qqmusic") {
             // Oplus uses package name whitelist for their lockscreen lyric feature

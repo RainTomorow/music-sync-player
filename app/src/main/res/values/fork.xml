@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="fork_app_name" translatable="false">Gramophone+</string>
-    <string name="fork_theme_black">Black</string>
     <string name="fork_edit_tags">Edit tags</string>
-    <string name="fork_auto_tag">Auto-tag (fill missing)</string>
+    <string name="fork_auto_tag">Auto-tag library</string>
     <string name="fork_output">Output</string>
     <string name="fork_bit_perfect">Bit-perfect USB output</string>
     <string name="fork_bit_perfect_summary">Android 14+: plays to a USB DAC at each track\'s own sample rate and bit depth, unmixed and unscaled. ReplayGain, volume boost and audio offload are bypassed while this is on; set the volume on the DAC or keep the phone at full volume.</string>
     <string name="fork_bit_perfect_status">Current state</string>
     <string name="fork_direct_output">Direct output to headphones (experimental)</string>
+    <string name="fork_lyrics_settings_summary">Text size, weight and animations</string>
     <string name="fork_lyrics_embedded">Embedded lyrics</string>
     <string name="fork_lyrics_file">Lyrics file</string>
     <string name="fork_lyrics_synced">%1$s · synced</string>

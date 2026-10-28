@@ -63,15 +63,6 @@
             app:iconSpaceReserved="false" />
 
         <SwitchPreferenceCompat
-            android:defaultValue="true"
-            android:key="album_covers"
-            android:layout="@layout/preference_switch"
-            android:summary="@string/album_covers_enhance_desc"
-            android:title="@string/album_covers_enhance"
-            android:widgetLayout="@layout/preference_switch_widget"
-            app:iconSpaceReserved="false" />
-
-        <SwitchPreferenceCompat
             android:defaultValue="false"
             android:key="always_skip_previous"
             android:layout="@layout/preference_switch"

@@ -26,9 +26,6 @@
         android:id="@+id/edit_tags"
         android:title="@string/fork_edit_tags" />
     <item
-        android:id="@+id/auto_tag"
-        android:title="@string/fork_auto_tag" />
-    <item
         android:id="@+id/delete"
         android:title="@string/delete" />
     <item

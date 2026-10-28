@@ -3,7 +3,6 @@ package org.akanework.gramophone.logic
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
-import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.Log
@@ -89,21 +88,9 @@ class LibraryTreeLoader(
                 artworkUri = item.albumList.firstOrNull()?.cover, isPlayable = item.songList.isNotEmpty(), isBrowsable = false
             )
             is Playlist -> {
-                val title = when (item) {
-                    is uk.akane.libphonograph.dynamicitem.RecentlyAdded -> context.getString(R.string.recently_added)
-                    is uk.akane.libphonograph.dynamicitem.Favorite -> context.getString(R.string.playlist_favourite)
-                    else -> item.title ?: ""
-                }
-                val icon = when (item) {
-                    is uk.akane.libphonograph.dynamicitem.RecentlyAdded -> "android.resource://${context.packageName}/${R.drawable.ic_default_cover_playlist_recently}".toUri()
-                    is uk.akane.libphonograph.dynamicitem.Favorite -> "android.resource://${context.packageName}/${R.drawable.ic_default_cover_playlist_favorite}".toUri()
-                    else -> item.songList.firstOrNull()?.mediaMetadata?.artworkUri
-                }
-                val id = when (item) {
-                    is uk.akane.libphonograph.dynamicitem.RecentlyAdded -> "playlist_recently_added"
-                    is uk.akane.libphonograph.dynamicitem.Favorite -> "playlist_favorite"
-                    else -> "playlist_${item.id}"
-                }
+                val title = item.title ?: ""
+                val icon = item.songList.firstOrNull()?.mediaMetadata?.artworkUri
+                val id = "playlist_${item.id}"
                 createFolderItem("mq_title:${title}:$id", title, MediaMetadata.MEDIA_TYPE_PLAYLIST, artworkUri = icon, isPlayable = item.songList.isNotEmpty(), isBrowsable = false)
             }
             is Genre -> createFolderItem(
@@ -149,13 +136,7 @@ class LibraryTreeLoader(
             }
             parentId.startsWith("playlist_") -> {
                 val idStr = parentId.removePrefix("playlist_")
-                val playlist = app.reader.playlistListFlow.first().find {
-                    when (idStr) {
-                        "recently_added" -> it is uk.akane.libphonograph.dynamicitem.RecentlyAdded
-                        "favorite" -> it is uk.akane.libphonograph.dynamicitem.Favorite
-                        else -> it.id?.toString() == idStr
-                    }
-                }
+                val playlist = app.reader.playlistListFlow.first().find { it.id?.toString() == idStr }
                 Triple(playlist?.songList ?: emptyList(), LibraryAdapterTypes.PLAYLIST_DYNAMIC, true)
             }
             else -> Triple(emptyList(), -1, false)
@@ -262,13 +243,8 @@ class LibraryTreeLoader(
                     }
                     mediaId.startsWith("playlist_") -> {
                         val idStr = mediaId.removePrefix("playlist_")
-                        app.reader.playlistListFlow.first().find {
-                            when (idStr) {
-                                "recently_added" -> it is uk.akane.libphonograph.dynamicitem.RecentlyAdded
-                                "favorite" -> it is uk.akane.libphonograph.dynamicitem.Favorite
-                                else -> it.id?.toString() == idStr
-                            }
-                        }?.let { mapDomainItemToMediaItem(it) }
+                        app.reader.playlistListFlow.first().find { it.id?.toString() == idStr }
+                            ?.let { mapDomainItemToMediaItem(it) }
                     }
                     else -> app.reader.songListFlow.first().find { it.mediaId == mediaId }
                 }

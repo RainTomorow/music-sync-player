@@ -18,10 +18,8 @@
 package org.akanework.gramophone.ui.components
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.view.View
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.ComposeView
@@ -29,28 +27,18 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaBrowser
-import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted.Companion.WhileSubscribed
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.stateIn
 import org.akanework.gramophone.R
 import org.akanework.gramophone.logic.dpToPx
-import org.akanework.gramophone.logic.getBooleanStrict
-import org.akanework.gramophone.logic.isBlackThemeKey
-import org.akanework.gramophone.logic.wantsBlackTheme
 import org.akanework.gramophone.logic.replaceAllSupport
 import org.akanework.gramophone.logic.ui.MyRecyclerView
 import org.akanework.gramophone.logic.utils.Flags
@@ -77,8 +65,7 @@ class PlaylistQueueSheet(
     private var lockEdit = MutableStateFlow(false)
 
     init {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
-        mqEnabled = Flags.MQ_PREVIEW && prefs.getBooleanStrict("mq_preview", false)
+        mqEnabled = Flags.MQ_PREVIEW
 
         setContentView(R.layout.playlist_bottom_sheet)
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -130,28 +117,7 @@ class PlaylistQueueSheet(
             setContent {
                 val coroutineScope = rememberCoroutineScope()
 
-                // TODO: very inelegant.
-                val pureDarkFlow by lazy {
-                    callbackFlow {
-                        val cb = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                            if (isBlackThemeKey(key)) {
-                                trySendBlocking(prefs.wantsBlackTheme())
-                            }
-                        }
-                        prefs.registerOnSharedPreferenceChangeListener(cb)
-                        awaitClose {
-                            prefs.unregisterOnSharedPreferenceChangeListener(cb)
-                        }
-                    }.stateIn(
-                        lifecycleScope, WhileSubscribed(),
-                        prefs.wantsBlackTheme()
-                    )
-                }
-                val pureDark by pureDarkFlow.collectAsState()
-
-                GramophoneTheme(
-                    pureDark = pureDark
-                ) {
+                GramophoneTheme(pureDark = true) {
                     val mqState =
                         rememberMqState(
                             coroutineScope, activity, this@PlaylistQueueSheet,

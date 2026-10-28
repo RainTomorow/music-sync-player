@@ -45,7 +45,6 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -62,7 +61,6 @@ import org.akanework.gramophone.logic.enableEdgeToEdgePaddingListener
 import org.akanework.gramophone.logic.ui.MyRecyclerView
 import org.akanework.gramophone.ui.components.EditSongAdapter
 import org.nift4.mediastorecompat.MediaStoreCompat
-import uk.akane.libphonograph.dynamicitem.Favorite
 import uk.akane.libphonograph.items.Playlist
 import uk.akane.libphonograph.manipulator.ItemManipulator
 import uk.akane.libphonograph.manipulator.PlaylistSerializer
@@ -145,8 +143,7 @@ class PlaylistEditFragment : BaseFragment(false) {
                 return@launch
             }
             theItem.emit(item)
-            collapsingToolbarLayout.title = if (item is Favorite)
-                context?.getString(R.string.playlist_favourite) else item.title
+            collapsingToolbarLayout.title = item.title
                 ?: context?.getString(R.string.unknown_playlist)
             // User can visit the folder in DocsUI to get old cached versions if needed
             tmpName = "${item.path.name}_${item.path.lastModified()}.xspf"

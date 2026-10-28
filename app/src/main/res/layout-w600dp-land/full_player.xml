@@ -75,7 +75,7 @@
         android:layout_marginTop="16dp"
         android:layout_marginBottom="25dp"
         app:cardBackgroundColor="@android:color/transparent"
-        app:cardCornerRadius="22dp"
+        app:cardCornerRadius="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="1:1"
         app:layout_constraintEnd_toStartOf="@id/controls"
@@ -83,7 +83,7 @@
         app:layout_constraintTop_toTopOf="parent"
         app:strokeWidth="0dp">
 
-        <org.akanework.gramophone.ui.components.TransformableImageView
+        <ImageView
             android:id="@+id/full_sheet_cover"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -157,24 +157,6 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/textLayout">
 
-            <!-- min/maxHeight needed for Android L to center SeekBar thumb -->
-            <SeekBar
-                android:id="@+id/slider_squiggly"
-                style="@style/MediaPlayer.ProgressBar"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/position_slider"
-                android:maxHeight="48dp"
-                android:minHeight="48dp"
-                android:progress="0"
-                android:thumbTint="?attr/colorPrimary"
-                android:visibility="gone"
-                app:labelBehavior="gone"
-                tools:ignore="DuplicateClickableBoundsCheck"
-                tools:progress="20"
-                tools:visibility="visible" />
-
             <com.google.android.material.slider.Slider
                 android:id="@+id/slider_vert"
                 style="@style/Widget.Material3.Slider.Legacy"
@@ -184,14 +166,12 @@
                 android:contentDescription="@string/position_slider"
                 android:value="0"
                 android:valueTo="1"
-                android:visibility="gone"
                 app:labelBehavior="gone"
                 app:thumbElevation="0dp"
                 app:thumbHeight="20dp"
                 app:thumbWidth="20dp"
                 app:trackHeight="5dp"
-                tools:value="0.5"
-                tools:visibility="visible" />
+                tools:value="0.5" />
 
         </FrameLayout>
 
@@ -401,26 +381,6 @@
             app:iconSize="24sp"
             app:iconTint="@color/sl_check_button"
             app:tooltipText="@string/shuffle" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/favor"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:background="@drawable/rp_buttons"
-            android:checkable="true"
-            android:contentDescription="@string/playlist_favourite"
-            android:insetLeft="0dp"
-            android:insetTop="0dp"
-            android:insetRight="0dp"
-            android:insetBottom="0dp"
-            android:saveEnabled="false"
-            app:icon="@drawable/sl_check_fav"
-            app:iconGravity="textStart"
-            app:iconPadding="0dp"
-            app:iconSize="24sp"
-            app:iconTint="@color/sl_fav_button"
-            app:tooltipText="@string/playlist_favourite" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/playlist"

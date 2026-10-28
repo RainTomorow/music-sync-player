@@ -23,33 +23,19 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.PreferenceManager
 import org.akanework.gramophone.R
-import org.akanework.gramophone.logic.isBlackThemeKey
-import org.akanework.gramophone.logic.wantsBlackTheme
 
 open class BaseActivity : AppCompatActivity() {
     lateinit var prefs: SharedPreferences
-    private var black = false
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (isBlackThemeKey(key) && isNight() && prefs.wantsBlackTheme() != black) {
-            recreate()
-        }
-    }
 
     private fun isNight() = (resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-        black = prefs.wantsBlackTheme()
-        if (black && isNight()) {
+        // Dark mode is always pure black.
+        if (isNight()) {
             setTheme(R.style.Theme_Gramophone_PureDark)
         }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
         super.onCreate(savedInstanceState)
-    }
-
-    override fun onDestroy() {
-        prefs.unregisterOnSharedPreferenceChangeListener(listener)
-        super.onDestroy()
     }
 }

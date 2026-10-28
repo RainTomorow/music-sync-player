@@ -17,7 +17,6 @@
 
 package org.akanework.gramophone.ui.adapters
 
-import org.akanework.gramophone.plus.AutoTagActivity
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.ContentUris
@@ -54,8 +53,6 @@ import org.akanework.gramophone.ui.PlaylistPickerActivity
 import org.akanework.gramophone.ui.fragments.AdapterFragment
 import org.akanework.gramophone.ui.fragments.GeneralSubFragment
 import org.nift4.mediastorecompat.MediaStoreCompat
-import uk.akane.libphonograph.dynamicitem.Favorite
-import uk.akane.libphonograph.dynamicitem.RecentlyAdded
 import uk.akane.libphonograph.items.Playlist
 import uk.akane.libphonograph.manipulator.ItemManipulator
 import uk.akane.libphonograph.manipulator.PlaylistSerializer
@@ -98,23 +95,11 @@ class PlaylistAdapter(
     private val ioScope = CoroutineScope(Dispatchers.IO)
 
     override fun virtualTitleOf(item: Playlist): String {
-        return when (item) {
-            is RecentlyAdded -> context.getString(R.string.recently_added)
-            is Favorite -> context.getString(R.string.playlist_favourite)
-            else -> {
-                context.getString(R.string.unknown_playlist) + " (${item.id} - ${item.path})"
-            }
-        }
+        return context.getString(R.string.unknown_playlist) + " (${item.id} - ${item.path})"
     }
 
     override fun getPinnedOrder(item: Playlist): Int {
-        return when (item) {
-            is RecentlyAdded -> 1
-            // is RecentlyPlayed -> 2
-            // is MostPlayed -> 3
-            is Favorite -> 4
-            else -> 999
-        }
+        return 999
     }
 
     override fun coverOf(item: Playlist): Uri? {
@@ -125,11 +110,7 @@ class PlaylistAdapter(
                 .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
                 .authority(context.packageName)
                 .path(
-                    when (item) {
-                        is RecentlyAdded -> R.drawable.ic_default_cover_playlist_recently
-                        is Favorite -> R.drawable.ic_default_cover_playlist_favorite
-                        else -> R.drawable.ic_default_cover_playlist
-                    }.toString()
+                    R.drawable.ic_default_cover_playlist.toString()
                 ).build()
     }
 
@@ -150,16 +131,11 @@ class PlaylistAdapter(
         val canDelete = item.id != null
         popupMenu.menu.iterator().forEach {
             it.isVisible = it.itemId == R.id.play_next || it.itemId == R.id.add_to_queue
-                    || it.itemId == R.id.auto_tag
                     || (canRename && it.itemId == R.id.rename)
                     || (canDelete && it.itemId == R.id.delete)
         }
         popupMenu.setOnMenuItemClickListener { it1 ->
             when (it1.itemId) {
-                R.id.auto_tag -> {
-                    AutoTagActivity.start(mainActivity, item.title, item.songList)
-                }
-
                 R.id.play_next -> {
                     val mediaController = mainActivity.getPlayer()
                     mediaController?.addMediaItems(
@@ -194,9 +170,7 @@ class PlaylistAdapter(
                                     .setMessage(
                                         context.getString(
                                             R.string.delete_really,
-                                            if (item is Favorite)
-                                                context.getString(R.string.playlist_favourite)
-                                            else item.title
+                                            item.title
                                         )
                                     )
                                     .setPositiveButton(R.string.delete) { _, _ ->
@@ -270,6 +244,7 @@ class PlaylistAdapter(
             CoroutineScope(Dispatchers.Default).launch {
                 try {
                     MediaStoreCompat.efficientMove(context, uri, path)
+                    context.gramophoneApplication.refreshLibraryAfterEdit()
                 } catch (e: Exception) {
                     Log.e("PlaylistAdapter", Log.getThrowableString(e)!!)
                     withContext(Dispatchers.Main) {

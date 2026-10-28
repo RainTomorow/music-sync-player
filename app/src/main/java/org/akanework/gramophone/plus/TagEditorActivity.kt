@@ -227,6 +227,7 @@ class TagEditorActivity : BaseComposeActivity() {
                     return@launch
                 }
                 SongFiles.write(this@TagEditorActivity, song, change)
+                gramophoneApplication.refreshLibraryAfterEdit()
                 Toast.makeText(this@TagEditorActivity, "Tags saved", Toast.LENGTH_SHORT).show()
                 finish()
             } catch (e: InvalidTagValue) {

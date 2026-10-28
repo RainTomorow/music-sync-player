@@ -4,9 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,18 +32,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
-import androidx.preference.PreferenceManager
 import com.musicsync.autotag.AutoTagOptions
 import com.musicsync.autotag.AutoTagger
 import com.musicsync.autotag.Field
 import com.musicsync.autotag.INSTRUMENTAL_LYRICS
+import com.musicsync.autotag.TrackTags
+import com.musicsync.autotag.correctedIdentity
 import com.musicsync.tagio.CoverChange
 import com.musicsync.tagio.Picture
 import com.musicsync.tagio.TagChange
@@ -59,87 +55,96 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.akanework.gramophone.logic.getFile
 import org.akanework.gramophone.logic.gramophoneApplication
-import org.akanework.gramophone.logic.toMediaStoreId
 import org.akanework.gramophone.ui.BaseComposeActivity
 import org.akanework.gramophone.ui.GramophoneTheme
 
-/** Fills missing tags, covers and lyrics of many songs from the same verified online sources. */
+/**
+ * One-button auto-tag of the whole library: fills missing tags, covers and lyrics from the same
+ * verified sources as the music-sync Pi tagger. Starts as soon as it opens.
+ */
 class AutoTagActivity : BaseComposeActivity() {
     companion object {
-        private const val EXTRA_IDS = "mediaStoreIds"
-        private const val EXTRA_TITLE = "title"
-
-        fun start(context: Context, title: String?, items: List<MediaItem>) {
-            val ids = items.filter { SongFiles.canEdit(it) }.mapNotNull { it.mediaId.toMediaStoreId() }
-            if (ids.isEmpty()) {
-                Toast.makeText(context, "None of these files can be tagged", Toast.LENGTH_SHORT).show()
-                return
-            }
-            context.startActivity(Intent(context, AutoTagActivity::class.java)
-                .putExtra(EXTRA_IDS, ids.toLongArray()).putExtra(EXTRA_TITLE, title))
+        fun start(context: Context) {
+            context.startActivity(Intent(context, AutoTagActivity::class.java))
         }
+
+        // Like the Pi tagger: release data, cover and lyrics; genres are left alone.
+        private val OPTIONS = AutoTagOptions(release = true, genre = false, cover = true, lyrics = true, onlyMissing = true)
     }
 
     private class Entry(val name: String, val status: String, val ok: Boolean? = null)
 
     private val writeAccess = WriteAccess(this)
-    private var songs by mutableStateOf(emptyList<MediaItem>())
     private val rows = mutableStateListOf<Entry>()
+    private var total by mutableIntStateOf(0)
     private var done by mutableIntStateOf(0)
     private var running by mutableStateOf(false)
     private var finished by mutableStateOf(false)
     private var summary by mutableStateOf("")
+    private var phase by mutableStateOf("")
     private var job: Job? = null
-    private val prefs by lazy { PreferenceManager.getDefaultSharedPreferences(this) }
-    private var optLyrics by mutableStateOf(true)
-    private var optCover by mutableStateOf(true)
-    private var optRelease by mutableStateOf(true)
-    private var optGenre by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        optLyrics = prefs.getBoolean("autotag_lyrics", true)
-        optCover = prefs.getBoolean("autotag_cover", true)
-        optRelease = prefs.getBoolean("autotag_release", true)
-        optGenre = prefs.getBoolean("autotag_genre", false)
-        val ids = intent.getLongArrayExtra(EXTRA_IDS) ?: longArrayOf()
-        lifecycleScope.launch {
-            val map = gramophoneApplication.reader.idMapFlow.first()
-            songs = ids.asList().mapNotNull { map[it] }
-        }
-        setContent { GramophoneTheme { Screen(intent.getStringExtra(EXTRA_TITLE) ?: "Selected songs") } }
+        setContent { GramophoneTheme { Screen() } }
+        if (savedInstanceState == null) run()
     }
 
     private fun label(item: MediaItem) = listOfNotNull(item.mediaMetadata.artist, item.mediaMetadata.title).joinToString(" – ")
 
+    /** Nothing a "fill missing" lookup could add, so the song needs no network at all. */
+    private fun TrackTags.isComplete() =
+        correctedIdentity(artist, albumArtist, fileName) == null &&
+            !album.isNullOrBlank() && !date.isNullOrBlank() && !albumArtist.isNullOrBlank() &&
+            !track.isNullOrBlank() && hasCover && (hasSyncedLyrics || isMarkedInstrumental)
+
     private fun run() {
-        prefs.edit {
-            putBoolean("autotag_lyrics", optLyrics)
-            putBoolean("autotag_cover", optCover)
-            putBoolean("autotag_release", optRelease)
-            putBoolean("autotag_genre", optGenre)
-        }
-        val options = AutoTagOptions(release = optRelease, genre = optGenre, cover = optCover, lyrics = optLyrics, onlyMissing = true)
         running = true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         job = lifecycleScope.launch {
             var updated = 0
             var failed = 0
             try {
-                if (!writeAccess.request(songs)) {
+                // 1. Read the tags locally and keep only songs that miss something.
+                val songs = gramophoneApplication.reader.songListFlow.first().filter { SongFiles.canEdit(it) }
+                phase = "Checking tags"
+                total = songs.size
+                val todo = mutableListOf<Pair<MediaItem, TrackTags>>()
+                for (song in songs) {
+                    if (!isActive) break
+                    try {
+                        val tags = SongFiles.read(this@AutoTagActivity, song)
+                            .toTrackTags(song.mediaMetadata.durationMs, song.getFile()?.name)
+                        if (!tags.isComplete()) todo.add(song to tags)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        rows.add(0, Entry(label(song), "can't read tags: ${e.message}", false))
+                        failed++
+                    }
+                    done++
+                }
+                val complete = songs.size - todo.size - failed
+                if (todo.isEmpty()) {
+                    summary = "All ${songs.size} songs already complete" + if (failed > 0) ", $failed unreadable" else ""
+                    return@launch
+                }
+                // 2. One consent dialog for exactly the songs that may change, then look them up.
+                if (!writeAccess.request(todo.map { it.first })) {
                     summary = "Write access was not granted."
                     return@launch
                 }
-                // One tagger for the batch, so its MusicBrainz rate limit spans all requests.
+                phase = "Tagging"
+                total = todo.size
+                done = 0
+                // One tagger for the run, so its MusicBrainz rate limit spans all requests.
                 val tagger = AutoTagger()
-                for (song in songs) {
+                for ((song, tags) in todo) {
                     if (!isActive) break
                     val name = label(song)
                     rows.add(0, Entry(name, "looking up…"))
                     try {
                         val result = withContext(Dispatchers.IO) {
-                            val snap = SongFiles.read(this@AutoTagActivity, song)
-                            val p = tagger.lookup(snap.toTrackTags(song.mediaMetadata.durationMs, song.getFile()?.name), options)
+                            val p = tagger.lookup(tags, OPTIONS)
                             val fields = p.values.mapKeys { it.key.toTagField() }.toMutableMap()
                             if (p.dropLyrics) fields[TagField.LYRICS] = ""
                             val cover = p.cover?.let { CoverChange.Replace(Picture(it.data, it.mime)) } ?: CoverChange.Keep
@@ -168,31 +173,22 @@ class AutoTagActivity : BaseComposeActivity() {
                     }
                     done++
                 }
-                summary = "$updated of ${songs.size} songs updated" + if (failed > 0) ", $failed failed" else ""
+                summary = "$updated updated, $complete already complete" + if (failed > 0) ", $failed failed" else ""
             } finally {
                 running = false
                 finished = true
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (updated > 0) gramophoneApplication.refreshLibraryAfterEdit()
             }
-        }
-    }
-
-    @Composable
-    private fun Option(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !running && !finished) { onChange(!value) }) {
-            Checkbox(value, onChange, enabled = !running && !finished)
-            Text(label, style = MaterialTheme.typography.bodyLarge)
         }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun Screen(title: String) {
+    private fun Screen() {
         Scaffold(topBar = {
             TopAppBar(
-                title = { Text("Auto-tag: $title", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text("Auto-tag library", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = { job?.cancel(); finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
@@ -202,30 +198,16 @@ class AutoTagActivity : BaseComposeActivity() {
                 .padding(padding)
                 .fillMaxSize()
                 .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Fills in only what is missing, using verified matches (title, artist and track length must agree). " +
-                    "Existing synced lyrics are never replaced; plain lyrics are upgraded to synced ones. " +
-                    "[Instrumental] is written only when the title says so or every lyrics source agrees. " +
-                    "When the artist tag contradicts both the filename and the album artist, the artist and title " +
-                    "are taken from the filename and the other song's lyrics are removed, as on the Pi.",
+                Text("Fills in only what is missing (album, year, album artist, track, cover, synced lyrics), " +
+                    "using verified matches like the Pi tagger. Songs that already have everything are skipped " +
+                    "without going online.",
                     style = MaterialTheme.typography.bodySmall)
-                Option("Lyrics (LRCLIB, NetEase, Genius)", optLyrics) { optLyrics = it }
-                Option("Cover art (Cover Art Archive, iTunes, Deezer)", optCover) { optCover = it }
-                Option("Album, year, album artist, track/disc (MusicBrainz)", optRelease) { optRelease = it }
-                Option("Genre (MusicBrainz)", optGenre) { optGenre = it }
                 HorizontalDivider()
-                val total = songs.size
-                if (running || finished) {
-                    LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
-                    Text(if (finished) summary else "$done / $total", style = MaterialTheme.typography.titleSmall)
-                }
+                LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+                Text(if (finished) summary else "$phase: $done / $total", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        finished -> Button(onClick = ::finish) { Text("Done") }
-                        running -> OutlinedButton(onClick = { job?.cancel() }) { Text("Stop") }
-                        else -> Button(onClick = ::run, enabled = total > 0 && (optLyrics || optCover || optRelease || optGenre)) {
-                            Text("Start ($total songs)")
-                        }
-                    }
+                    if (running) OutlinedButton(onClick = { job?.cancel() }) { Text("Stop") }
+                    else Button(onClick = ::finish) { Text("Done") }
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(rows) { r ->

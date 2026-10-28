@@ -14,40 +14,14 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
-import kotlinx.coroutines.flow.SharingStarted.Companion.WhileSubscribed
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.stateIn
 import org.akanework.gramophone.logic.enableEdgeToEdgeProperly
-import org.akanework.gramophone.logic.isBlackThemeKey
-import org.akanework.gramophone.logic.wantsBlackTheme
 
 abstract class BaseComposeActivity : AppCompatActivity() {
     private lateinit var prefs: SharedPreferences
-    val pureDarkFlow by lazy {
-        callbackFlow {
-            val cb = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (isBlackThemeKey(key)) {
-                    trySendBlocking(prefs.wantsBlackTheme())
-                }
-            }
-            prefs.registerOnSharedPreferenceChangeListener(cb)
-            awaitClose {
-                prefs.unregisterOnSharedPreferenceChangeListener(cb)
-            }
-        }.stateIn(
-            lifecycleScope, WhileSubscribed(),
-            prefs.wantsBlackTheme()
-        )
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         super.onCreate(savedInstanceState)
@@ -60,8 +34,7 @@ fun BaseComposeActivity.GramophoneTheme(
     useDarkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val pureDark by pureDarkFlow.collectAsState()
-    GramophoneTheme(useDarkTheme, pureDark, content)
+    GramophoneTheme(useDarkTheme, pureDark = true, content)
 }
 
 @Composable

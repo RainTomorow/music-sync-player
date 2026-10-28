@@ -89,23 +89,6 @@
         app:layout_constraintTop_toTopOf="@id/coverCardView"
         app:tooltipText="@string/play" />
 
-    <SeekBar
-        android:id="@+id/slider_squiggly"
-        style="@style/MediaPlayer.ProgressBar"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:layout_marginBottom="8dp"
-        android:importantForAccessibility="yes"
-        android:progressTint="?attr/colorPrimary"
-        android:thumbTint="?attr/colorPrimary"
-        android:visibility="gone"
-        app:labelBehavior="gone"
-        app:layout_constraintBottom_toTopOf="@id/progress_barrier"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/coverCardView" />
-
     <com.google.android.material.slider.Slider
         android:id="@+id/time_slider"
         android:layout_width="0dp"
@@ -113,7 +96,6 @@
         android:layout_marginTop="8dp"
         android:importantForAccessibility="yes"
         android:valueTo="1"
-        android:visibility="gone"
         app:labelBehavior="gone"
         app:layout_constraintBottom_toTopOf="@id/progress_barrier"
         app:layout_constraintEnd_toEndOf="parent"
@@ -129,7 +111,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         app:barrierDirection="bottom"
-        app:constraint_referenced_ids="slider_squiggly,time_slider" />
+        app:constraint_referenced_ids="time_slider" />
 
     <TextView
         android:id="@+id/current_position_text_view"

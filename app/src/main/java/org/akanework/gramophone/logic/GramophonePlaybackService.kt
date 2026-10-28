@@ -26,7 +26,6 @@ import android.bluetooth.BluetoothCodecStatus
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.ComponentName
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -55,7 +54,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.Format
-import androidx.media3.common.HeartRating
 import androidx.media3.common.IllegalSeekPositionException
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -63,7 +61,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.media3.common.Rating
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
@@ -72,6 +69,7 @@ import androidx.media3.common.util.Log
 import androidx.media3.common.util.Util
 import androidx.media3.common.util.Util.isBitmapFactorySupportedMimeType
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -93,6 +91,7 @@ import androidx.media3.session.SessionResult
 import androidx.media3.session.addToCommandQueueThenFlush
 import androidx.preference.PreferenceManager
 import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaConstants
@@ -109,7 +108,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -117,9 +115,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.guava.await
+import org.akanework.gramophone.BuildConfig
 import org.akanework.gramophone.R
-import org.akanework.gramophone.logic.ui.MeiZuLyricsMediaNotificationProvider
-import org.akanework.gramophone.logic.ui.isManualNotificationUpdate
 import org.akanework.gramophone.logic.utils.AfFormatInfo
 import org.akanework.gramophone.logic.utils.AfFormatTracker
 import org.akanework.gramophone.logic.utils.AudioTrackInfo
@@ -147,12 +144,7 @@ import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB
 import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_ITEM
 import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_LIST
 import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_QUEUES
-import org.nift4.mediastorecompat.MediaStoreCompat
-import uk.akane.libphonograph.dynamicitem.Favorite
 import uk.akane.libphonograph.items.albumId
-import uk.akane.libphonograph.manipulator.ItemManipulator
-import uk.akane.libphonograph.manipulator.PlaylistSerializer
-import uk.akane.libphonograph.manipulator.PlaylistSerializer.Entry
 import java.util.concurrent.Executor
 import kotlin.collections.emptyList
 import kotlin.collections.map
@@ -172,11 +164,9 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         private const val TAG = "GramoPlaybackService"
         const val NOTIFY_CHANNEL_ID = "serviceFgsError"
         const val NOTIFY_ID = 1
-        private const val FAVE_ID = 2
         private const val PENDING_INTENT_SESSION_ID = 0
         const val PENDING_INTENT_NOTIFY_ID = 1
         const val PENDING_INTENT_WIDGET_ID = 2
-        const val PENDING_INTENT_FAVE_ID = 3
 
         const val SERVICE_SET_TIMER = "set_timer"
         const val SERVICE_QUERY_TIMER = "query_timer"
@@ -224,8 +214,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
     private lateinit var nm: NotificationManagerCompat
     private lateinit var lastPlayedManager: LastPlayedManager
     private lateinit var prefs: SharedPreferences
-    private var lastSentHighlightedLyric: String? = null
-    private var lastSentNotificationLyric: String? = null
     private lateinit var afFormatTracker: AfFormatTracker
     private lateinit var rgAp: ReplayGainAudioProcessor
     private var rgMode = 0 // 0 = disabled, 1 = track, 2 = album, 3 = smart
@@ -261,15 +249,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             customCommands[1]
         else
             customCommands[0]
-
-    private fun getFavoriteCommand(): CommandButton {
-        val isFavorite = (controller?.currentMediaItem?.mediaMetadata?.userRating as? HeartRating)?.isHeart == true
-        return if (isFavorite) {
-            customCommands[6]
-        } else {
-            customCommands[5]
-        }
-    }
 
     private val timer: Runnable = Runnable {
         if (timerPauseOnEnd) {
@@ -333,7 +312,9 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         qb = QueueBoard(this)
         setListener(this)
         setMediaNotificationProvider(
-            MeiZuLyricsMediaNotificationProvider(this) { lastSentHighlightedLyric }
+            DefaultMediaNotificationProvider.Builder(this).build().apply {
+                setSmallIcon(R.drawable.ic_gramophone_monochrome)
+            }
         )
         setForegroundServiceTimeoutMs(120000)
         setShowNotificationForEmptyPlayer(SHOW_NOTIFICATION_FOR_EMPTY_PLAYER_AFTER_STOP_OR_ERROR)
@@ -371,14 +352,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                 CommandButton.Builder(CommandButton.ICON_REPEAT_ONE) // repeat one currently enabled, click will disable
                     .setDisplayName(getString(R.string.repeat_mode))
                     .setPlayerCommand(Player.COMMAND_SET_REPEAT_MODE, Player.REPEAT_MODE_OFF)
-                    .build(),
-                CommandButton.Builder(CommandButton.ICON_HEART_UNFILLED) // not favorite, click will favorite
-                    .setDisplayName(getString(R.string.favorite))
-                    .setSessionCommand(SessionCommand(SessionCommand.COMMAND_CODE_SESSION_SET_RATING), HeartRating(true))
-                    .build(),
-                CommandButton.Builder(CommandButton.ICON_HEART_FILLED) // favorite, click will unfavorite
-                    .setDisplayName(getString(R.string.unfavorite))
-                    .setSessionCommand(SessionCommand(SessionCommand.COMMAND_CODE_SESSION_SET_RATING), HeartRating(false))
                     .build(),
             )
         afFormatTracker = AfFormatTracker(this, playbackHandler, handler)
@@ -425,7 +398,9 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                     .setEnableAudioOutputPlaybackParameters(true)
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON),
                 GramophoneMediaSourceFactory(
-                    DefaultDataSource.Factory(this),
+                    // Local files only: http(s) URIs fall through to FileDataSource and fail, so
+                    // playback can never reach the network (only the tagger may).
+                    DefaultDataSource.Factory(this, FileDataSource.Factory()),
                     GramophoneExtractorsFactory().also {
                         it.setConstantBitrateSeekingEnabled(true)
                         it.setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
@@ -463,7 +438,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                 .build(),
             { lyrics },
             queueBoard = qb,
-            getNotificationLyric = { lastSentNotificationLyric }
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             // A USB DAC plugged in mid-song only gets its bit-perfect mixer with a new AudioTrack.
@@ -476,7 +450,8 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                 }
             }
         }
-        player.exoPlayer.addAnalyticsListener(EventLogger())
+        // EventLogger formats a log line for every playback event; keep it out of release builds.
+        if (BuildConfig.DEBUG) player.exoPlayer.addAnalyticsListener(EventLogger())
         player.exoPlayer.addAnalyticsListener(afFormatTracker)
         player.exoPlayer.addAnalyticsListener(this)
         player.exoPlayer.setShuffleOrder(CircularShuffleOrder(player, 0, 0, Random.nextLong()))
@@ -492,7 +467,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         mediaSession =
             MediaLibrarySession
                 .Builder(this, player, this)
-                // CacheBitmapLoader is required for MeiZuLyricsMediaNotificationProvider
                 .setBitmapLoader(CacheBitmapLoader(object : BitmapLoader {
                     // Coil-based bitmap loader to reuse Coil's caching and to make sure we use
                     // the same cover art as the rest of the app, ie MediaStore's cover
@@ -626,7 +600,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             lastPlayedManager.restore { items ->
                 if (mediaSession == null) return@restore
                 if (items != null) {
-                    val list = mapMediaItemsForFavorites(items.items.mediaItems)
+                    val list = items.items.mediaItems
                     withContext(Dispatchers.Main) {
                         if (lastPlayedManager.allowSavingState)
                             return@withContext // media items were already applied to player
@@ -675,34 +649,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                     lastPlaylistLoaded.complete(Unit)
             }
         }
-        scope.launch(Dispatchers.Default) {
-            gramophoneApplication.reader.playlistListFlow.map { it.find { p -> p is Favorite } }
-                .collect { list ->
-                    val ids = list?.songList?.map { it.mediaId } ?: emptyList()
-                    withContext(Dispatchers.Main + NonCancellable) {
-                        controller?.let { controller ->
-                            for (i in 0..<controller.mediaItemCount) {
-                                val item = controller.getMediaItemAt(i)
-                                val isHeart = (item.mediaMetadata.userRating as? HeartRating)
-                                    ?.isHeart == true
-                                val shouldBeHeart = ids.contains(item.mediaId)
-                                if (isHeart != shouldBeHeart ||
-                                    item.mediaMetadata.userRating !is HeartRating
-                                ) {
-                                    controller.replaceMediaItem(
-                                        i, item
-                                            .buildUpon().setMediaMetadata(
-                                                item.mediaMetadata.buildUpon()
-                                                    .setUserRating(HeartRating(shouldBeHeart))
-                                                    .build()
-                                            ).build()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-        }
         Log.i(TAG, "-onCreate()")
     }
 
@@ -720,111 +666,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         }
         Log.i(TAG, "onStartCommand(): $intent, ${extras?.toString()}")
         return super.onStartCommand(intent, flags, startId)
-    }
-
-    override fun onSetRating(
-        session: MediaSession,
-        controller: MediaSession.ControllerInfo,
-        mediaId: String,
-        rating: Rating
-    ): ListenableFuture<SessionResult> {
-        if (rating !is HeartRating) {
-            return Futures.immediateFuture(SessionResult(
-                SessionResult.RESULT_ERROR_BAD_VALUE))
-        }
-        val completion = SettableFuture.create<SessionResult>()
-        lifecycleScope.launch(Dispatchers.Default) {
-            val item = gramophoneApplication.reader.songListFlow.map {
-                it.find { s -> s.mediaId == mediaId } }.first()
-            if (item == null) {
-                completion.set(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
-                return@launch
-            }
-            val song = Entry.ofMediaItem(item)
-            if (song == null) {
-                completion.set(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
-                return@launch
-            }
-            val uriIn = gramophoneApplication.reader.playlistListFlow.map { it.find { p ->
-                p is Favorite } }.first()?.id?.let {
-                ContentUris.withAppendedId(@Suppress("deprecation")
-                MediaStore.Audio.Playlists.EXTERNAL_CONTENT_URI, it)
-            }
-            val token = if (uriIn != null) {
-                MediaStoreCompat.needRequestBytesWrite(this@GramophonePlaybackService,
-                    uriIn)
-            } else {
-                MediaStoreCompat.needRequestCreate(this@GramophonePlaybackService,
-                    ItemManipulator.getDefaultPlaylistFile(
-                        ItemManipulator.FAVORITES).path)
-            }
-            var error: Exception? = null
-            if (token == null) {
-                try {
-                    val uri = uriIn ?: ItemManipulator.createPlaylist(
-                        this@GramophonePlaybackService, ItemManipulator
-                            .getDefaultPlaylistFile(ItemManipulator.FAVORITES))
-                    val readback = if (uriIn != null) ItemManipulator.readbackPlaylist(
-                        this@GramophonePlaybackService, uri) else
-                            PlaylistSerializer.Playlist.create()
-                    val newSongs = if (rating.isHeart) {
-                        readback.entries + song
-                    } else {
-                        readback.entries.filter { !song.fuzzyEquals(it) }
-                    }
-                    ItemManipulator.setPlaylistContent(this@GramophonePlaybackService, uri,
-                        readback.copy(entries = newSongs), uriIn == null)
-                } catch (e: Exception) {
-                    Log.e(TAG, "failed to set $rating on $mediaId", e)
-                    error = e
-                }
-            }
-            if (token == null && error == null) {
-                completion.set(SessionResult(SessionResult.RESULT_SUCCESS))
-            } else {
-                if (!supportsNotificationPermission() || hasNotificationPermission()) {
-                    @SuppressLint("MissingPermission") // false positive
-                    nm.notify(FAVE_ID, NotificationCompat.Builder(
-                        this@GramophonePlaybackService, NOTIFY_CHANNEL_ID).apply {
-                        setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                        setAutoCancel(true)
-                        setCategory(NotificationCompat.CATEGORY_ERROR)
-                        setSmallIcon(R.drawable.ic_error)
-                        setContentTitle(this@GramophonePlaybackService.getString(R.string.favorite_failed_title))
-                        setContentText(this@GramophonePlaybackService.getString(R.string.favorite_failed_text))
-                        setContentIntent(
-                            PendingIntent.getActivity(
-                                this@GramophonePlaybackService,
-                                PENDING_INTENT_FAVE_ID,
-                                Intent(this@GramophonePlaybackService, MainActivity::class.java)
-                                    .putExtra(MainActivity.FAVORITE_ENTRY, song)
-                                    .putExtra(MainActivity.FAVORITE_STATE, rating.isHeart),
-                                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                            )
-                        )
-                        setVibrate(longArrayOf(0L, 200L))
-                        setLights(0, 0, 0)
-                        setBadgeIconType(NotificationCompat.BADGE_ICON_NONE)
-                        setSound(null)
-                    }.build())
-                }
-                completion.set(SessionResult(SessionError.ERROR_IO))
-                return@launch
-            }
-        }
-        return completion
-    }
-
-    override fun onSetRating(
-        session: MediaSession,
-        controller: MediaSession.ControllerInfo,
-        rating: Rating
-    ): ListenableFuture<SessionResult> {
-        val mediaItemId =
-            this.controller?.currentMediaItem?.mediaId ?: return Futures.immediateFuture(
-                SessionResult(SessionError.ERROR_INVALID_STATE)
-            )
-        return onSetRating(session, controller, mediaItemId, rating)
     }
 
     // When destroying, we should release server side player
@@ -877,8 +718,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                 builder.setMediaButtonPreferences(
                     ImmutableList.of(
                         getRepeatCommand(),
-                        getShufflingCommand(),
-                        getFavoriteCommand()
+                        getShufflingCommand()
                     )
                 )
             }
@@ -888,7 +728,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         ) {
             handler.post { this.controller?.prepare() }
         }
-        availableSessionCommands.add(SessionCommand.COMMAND_CODE_SESSION_SET_RATING)
         availableSessionCommands.add(SessionCommand(SERVICE_SET_TIMER, Bundle.EMPTY))
         availableSessionCommands.add(SessionCommand(SERVICE_QUERY_TIMER, Bundle.EMPTY))
         availableSessionCommands.add(SessionCommand(SERVICE_GET_LYRICS, Bundle.EMPTY))
@@ -927,10 +766,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
         var restart = false
-        if (key == null || key == "notification_lyrics" || key == "status_bar_lyrics") {
-            scheduleSendingLyrics(false)
-            endedWorkaroundPlayer?.updateLyricNow()
-        }
         // Bit-perfect output must not be touched by ReplayGain or the volume boost.
         val bitPerfect = BitPerfect.isEnabled(this)
         val bitPerfectChanged = key == BitPerfect.PREF
@@ -1615,8 +1450,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             //lyrics = null
             //scheduleSendingLyrics(true)
         }
-        lastSentNotificationLyric = null
-        lastSentHighlightedLyric = null
 
         // reshuffle queue when shuffle AND repeat all are enabled
         val player = endedWorkaroundPlayer
@@ -1696,20 +1529,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         }
     }
 
-    private suspend fun mapMediaItemsForFavorites(mediaItems: List<MediaItem>): List<MediaItem> {
-        val favorites = gramophoneApplication.reader.playlistListFlow.map { it.find { p ->
-            p is Favorite } }.first()?.songList?.map { it.mediaId } ?: emptyList()
-        return mediaItems.map { item ->
-            val isHeart = (item.mediaMetadata.userRating as? HeartRating)
-                ?.isHeart == true
-            val shouldBeHeart = favorites.contains(item.mediaId)
-            if (isHeart != shouldBeHeart ||
-                item.mediaMetadata.userRating !is HeartRating) {
-                item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setUserRating(
-                    HeartRating(shouldBeHeart)).build()).build()
-            } else item
-        }
-    }
     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
         refreshMediaButtonCustomLayout()
         if (needsMissingOnDestroyCallWorkarounds()) {
@@ -1758,7 +1577,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             ) {
                 mediaSession!!.setMediaButtonPreferences(
                     it, if (isEmpty) emptyList() else
-                        ImmutableList.of(getRepeatCommand(), getShufflingCommand(), getFavoriteCommand())
+                        ImmutableList.of(getRepeatCommand(), getShufflingCommand())
                 )
             }
         }
@@ -1813,20 +1632,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         scheduleSendingLyrics(false)
     }
 
-    private fun getActiveNotificationLyric(): String? {
-        val isNotificationLyricsEnabled = prefs.getBooleanStrict("notification_lyrics", false)
-        if (!isNotificationLyricsEnabled) return null
-        if (controller?.playbackState == Player.STATE_ENDED || controller?.playbackState == Player.STATE_IDLE) return null
-
-        val cPos = (controller?.contentPosition ?: 0).toULong()
-        val lines = syncedLyrics?.text?.filter {
-            it.start <= cPos && !it.isTranslated
-        }
-        val currentLine = lines?.maxByOrNull { it.start } ?: return null
-        if (currentLine.text.isBlank()) return null
-        return currentLine.text
-    }
-
     private fun scheduleSendingLyrics(new: Boolean) {
         handler.removeCallbacks(sendLyrics)
         sendLyricNow(new || !updatedLyricAtLeastOnce)
@@ -1834,15 +1639,12 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         if (new) {
             endedWorkaroundPlayer?.updateLyricNow()
         }
-        val isStatusBarLyricsEnabled = prefs.getBooleanStrict("status_bar_lyrics", false)
-        val isNotificationLyricsEnabled = prefs.getBooleanStrict("notification_lyrics", false)
-        val hnw = !LyricWidgetProvider.hasWidget(this)
-        if (controller?.isPlaying != true || (!isStatusBarLyricsEnabled && !isNotificationLyricsEnabled && hnw)) return
+        // Only the home screen lyric widget needs per-line updates; no timers without one.
+        if (controller?.isPlaying != true || !LyricWidgetProvider.hasWidget(this)) return
         val cPos = (controller?.contentPosition ?: 0).toULong()
         val nextUpdate = syncedLyrics?.text?.flatMap { line ->
-            if (hnw && line.start <= cPos) listOf() else if (hnw) listOf(line.start) else
-                (line.words?.map { it.timeRange.first }?.filter { it > cPos } ?: listOf())
-                    .let { i -> if (line.start > cPos) i + line.start else i }
+            (line.words?.map { it.timeRange.first }?.filter { it > cPos } ?: listOf())
+                .let { i -> if (line.start > cPos) i + line.start else i }
         }?.minOrNull()
         nextUpdate?.let {
             handler.postDelayed(
@@ -1857,35 +1659,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             LyricWidgetProvider.update(this)
         else
             LyricWidgetProvider.adapterUpdate(this)
-        val isStatusBarLyricsEnabled = prefs.getBooleanStrict("status_bar_lyrics", false)
-        val highlightedLyric = if (isStatusBarLyricsEnabled && controller?.playWhenReady == true)
-            getCurrentLyricIndex(false)?.let {
-                syncedLyrics?.text?.get(it)?.text
-            }
-        else null
-        val notificationLyric = getActiveNotificationLyric()
-        if (lastSentHighlightedLyric != highlightedLyric || lastSentNotificationLyric != notificationLyric) {
-            val notifLyricChanged = lastSentNotificationLyric != notificationLyric
-            lastSentHighlightedLyric = highlightedLyric
-            lastSentNotificationLyric = notificationLyric
-            handler.post {
-                endedWorkaroundPlayer?.let {
-                    if (notifLyricChanged) {
-                        it.updateLyricNow()
-                    }
-                    // This will access the media notification controller's getters. But because
-                    // controller callback ordering is undefined and in practice our service
-                    // controller sometimes gets called first, this would cause us to access a stale
-                    // PlaybackInfo in the media notification controller which causes wrong decision
-                    // for startInForegroundRequired and that leads to crash.
-                    if (Looper.myLooper() != it.applicationLooper)
-                        throw UnsupportedOperationException("wrong looper for triggerNotificationUpdate")
-                    isManualNotificationUpdate = true
-                    triggerNotificationUpdate()
-                    isManualNotificationUpdate = false
-                }
-            }
-        }
     }
 
     fun getCurrentLyricIndex(withTranslation: Boolean): Int? {
@@ -2004,8 +1777,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         controller: MediaSession.ControllerInfo,
         mediaItems: List<MediaItem>
     ): ListenableFuture<List<MediaItem>> = lifecycleScope.future(Dispatchers.Default) {
-        val expanded = libraryTreeLoader.addMediaItems(mediaItems).await()
-        mapMediaItemsForFavorites(expanded.mediaItems)
+        libraryTreeLoader.addMediaItems(mediaItems).await().mediaItems
     }
 
     override fun onSetMediaItems(
@@ -2016,7 +1788,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         startPositionMs: Long
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = lifecycleScope.future(Dispatchers.Default) {
         val expanded = libraryTreeLoader.addMediaItems(mediaItems).await()
-        val mapped = mapMediaItemsForFavorites(expanded.mediaItems)
-        MediaSession.MediaItemsWithStartPosition(mapped, expanded.startIndex ?: startIndex, startPositionMs)
+        MediaSession.MediaItemsWithStartPosition(expanded.mediaItems, expanded.startIndex ?: startIndex, startPositionMs)
     }
 }

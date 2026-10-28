@@ -42,20 +42,12 @@ class MainSettingsFragment : BasePreferenceFragment() {
                 startActivity(BehaviorSettingsActivity::class.java)
             }
 
-            "about" -> {
-                startActivity(AboutSettingsActivity::class.java)
-            }
-
-            "player" -> {
-                startActivity(PlayerSettingsActivity::class.java)
+            "lyrics" -> {
+                startActivity(LyricSettingsActivity::class.java)
             }
 
             "audio" -> {
                 startActivity(AudioSettingsActivity::class.java)
-            }
-
-            "experimental" -> {
-                startActivity(ExperimentalSettingsActivity::class.java)
             }
         }
         return super.onPreferenceTreeClick(preference)

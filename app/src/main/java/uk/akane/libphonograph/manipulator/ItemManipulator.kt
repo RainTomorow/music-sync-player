@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.akanework.gramophone.R
-import org.akanework.gramophone.logic.getFile
 import org.akanework.gramophone.logic.gramophoneApplication
 import org.akanework.gramophone.logic.hasImprovedMediaStore
 import org.akanework.gramophone.logic.queryWithPending
@@ -43,11 +42,9 @@ import org.akanework.gramophone.logic.utils.Flags
 import org.akanework.gramophone.ui.MainActivity
 import org.nift4.mediastorecompat.MediaStoreCompat
 import org.nift4.mediastorecompat.StorageManagerCompat
-import uk.akane.libphonograph.dynamicitem.Favorite
 import uk.akane.libphonograph.getIntOrNullIfThrow
 import uk.akane.libphonograph.getLongOrNullIfThrow
 import uk.akane.libphonograph.reader.Reader
-import uk.akane.libphonograph.toUriCompat
 import java.io.File
 
 object ItemManipulator {
@@ -56,27 +53,6 @@ object ItemManipulator {
     const val DEFAULT_FORMAT = "m3u"
 
     suspend fun deleteSongs(context: MainActivity, list: List<Pair<File, Long>>): (() -> Unit)? {
-        val faves = context.gramophoneApplication.reader.playlistListFlow.map { it.find { p ->
-            p is Favorite } }.first()
-        val songsToUnfave = faves?.let { _ -> list.filter { faves.songList.find { song ->
-            song.getFile() == it.first } != null }.map { it.first.toUriCompat() } }
-        if (faves?.id != null && !songsToUnfave.isNullOrEmpty()) {
-            val uri = ContentUris.withAppendedId(
-                    @Suppress("deprecation")
-                    MediaStore.Audio.Playlists.EXTERNAL_CONTENT_URI, faves.id!!
-                )
-            val token = MediaStoreCompat.needRequestBytesWrite(context, uri)
-            if (token == null) {
-                try {
-                    val readback = readbackPlaylist(context, uri)
-                    val newSongs = readback.copy(entries = readback.entries.filter {
-                        it.locations.find { songsToUnfave.contains(it) } == null })
-                    setPlaylistContent(context, uri, newSongs, false)
-                } catch (e: Exception) {
-                    Log.e(TAG, "failed to set unfavorite $songsToUnfave", e)
-                }
-            }
-        }
         val uris = list.flatMap {
             val id = it.second
             val file = it.first
@@ -153,6 +129,7 @@ object ItemManipulator {
                             it to e
                         }
                     }
+                    context.gramophoneApplication.refreshLibraryAfterEdit()
                     val notOk = urisWithStatus.filter { it.second != null }
                     val ok = notOk.isEmpty()
                     if (!ok) {
@@ -172,6 +149,7 @@ object ItemManipulator {
     suspend fun continueDeleteFromPendingIntent(context: Context, resultCode: Int, data: Intent?, req: Bundle) {
         // this is the callback of createDeleteRequest(), and the delete was already done if
         // resultCode is RESULT_OK. if it's not, then we just show a toast or something.
+        if (resultCode == Activity.RESULT_OK) context.gramophoneApplication.refreshLibraryAfterEdit()
         if (resultCode == Activity.RESULT_OK || resultCode == Activity.RESULT_CANCELED) return
         withContext(Dispatchers.Main) {
             Toast.makeText(context, context.getString(R.string.delete_failed,
@@ -278,5 +256,6 @@ object ItemManipulator {
         } else {
             MediaStoreCompat.scanFile(context, uri, out)
         }
+        context.gramophoneApplication.refreshLibraryAfterEdit()
     }
 }

@@ -5,7 +5,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.util.removeSuffixIfPresent
 import java.util.Properties
 
-val aboutLibsVersion = "13.1.0" // keep in sync with plugin version
 val kotlinVersion = "2.3.0"
 
 plugins {
@@ -14,8 +13,6 @@ plugins {
     id("androidx.baselineprofile")
     kotlin("plugin.parcelize")
     kotlin("plugin.compose")
-    id("com.mikepenz.aboutlibraries.plugin")
-    id("com.mikepenz.aboutlibraries.plugin.android")
     id("pt.jcosta.resourceplaceholders")
 }
 
@@ -286,27 +283,6 @@ tasks.withType<PackageAndroidArtifact> {
     doFirst { appMetadata.asFile.orNull?.writeText("") }
 }
 
-aboutLibraries {
-    offlineMode = true
-    collect {
-        configPath = file("config")
-        filterVariants.add("release")
-    }
-    library {
-        requireLicense = true
-    }
-    export {
-        // Remove the "generated" timestamp to allow for reproducible builds
-        excludeFields = listOf("generated")
-    }
-    license {
-        strictMode = com.mikepenz.aboutlibraries.plugin.StrictMode.FAIL
-        allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "LGPL-2.1-or-later")
-        // jaudiotagger's POM only says "LGPL" (it is LGPL-2.1-or-later, see config/libraries).
-        allowedLicensesMap.put("lgpl", listOf("net.jthink:jaudiotagger"))
-    }
-}
-
 dependencies {
     implementation(project(":hificore"))
     implementation(project(":autotag"))
@@ -341,7 +317,6 @@ dependencies {
     //implementation("androidx.paging:paging-guava:3.2.1") TODO do we have guava? do we need this?
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("androidx.transition:transition-ktx:1.6.0") // <-- for predictive back TODO can we remove explicit dep now?
-    implementation("com.mikepenz:aboutlibraries-compose-m3:$aboutLibsVersion")
     implementation("com.google.android.material:material:1.13.0")
     implementation("me.zhanghai.android.fastscroll:library:1.3.0")
     val coilVersion = "3.4.0"

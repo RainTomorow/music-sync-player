@@ -93,9 +93,6 @@ class GramophoneApplication : Application(), SingletonImageLoader.Factory,
         onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val whiteListSetFlow = MutableSharedFlow<Set<String>>(replay = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val shouldUseEnhancedCoverReadingFlow = if (hasScopedStorageWithMediaTypes()) null else
-        MutableSharedFlow<Boolean?>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val recentlyAddedFilterSecondFlow = MutableStateFlow(1_209_600L)
     val extraDisallowedFolders = setOf(
         Environment.DIRECTORY_RINGTONES,
         Environment.DIRECTORY_NOTIFICATIONS,
@@ -109,6 +106,14 @@ class GramophoneApplication : Application(), SingletonImageLoader.Factory,
     )
     lateinit var reader: FlowReader
         private set
+
+    /**
+     * The library is not watched for changes (it is read when the app opens), so the app re-reads
+     * it after its own edits: tags, playlists, deletions.
+     */
+    fun refreshLibraryAfterEdit() {
+        CoroutineScope(Dispatchers.Default).launch { reader.refresh() }
+    }
     lateinit var uacManager: UacManager
         private set
 
@@ -242,14 +247,15 @@ class GramophoneApplication : Application(), SingletonImageLoader.Factory,
                 minSongLengthSecondsFlow,
             blackListSetFlow,
             whiteListSetFlow,
-            if (hasScopedStorageWithMediaTypes()) MutableStateFlow(null) else
-                shouldUseEnhancedCoverReadingFlow!!,
-            recentlyAddedFilterSecondFlow
         )
         // Set application theme when launching.
         AppCompatDelegate.setDefaultNightMode(themeModeToNightMode(themeMode))
         // This is a separate thread to avoid disk read on main thread and improve startup time
         CoroutineScope(Dispatchers.Default).launch {
+            // The "Black" theme option is gone: dark mode is always black now.
+            if (prefs.getString("theme_mode", "0") == "3") {
+                prefs.edit { putString("theme_mode", "1") }
+            }
             if (prefs.getBoolean("needToAdd_isMusicBlacklist", true)) {
                 prefs.edit(true) {
                     putBoolean("needToAdd_isMusicBlacklist", false)
@@ -302,9 +308,6 @@ class GramophoneApplication : Application(), SingletonImageLoader.Factory,
             }
             if (key == null || key == "folderAllow") {
                 whiteListSetFlow.emit(prefs.getStringSet("folderAllow", setOf()) ?: setOf())
-            }
-            if ((key == null || key == "album_covers") && !hasScopedStorageWithMediaTypes()) {
-                shouldUseEnhancedCoverReadingFlow!!.emit(prefs.getBoolean("album_covers", true))
             }
         }
     }
