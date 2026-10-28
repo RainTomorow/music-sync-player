@@ -79,12 +79,15 @@ internal fun namesConflict(a: String?, b: String?, score: (String, String) -> Do
 /**
  * The filename's (artist, title) when the tags name a different recording, else null. The
  * filename alone is not enough ("A1 - Waiting Around", "06. Glass Road - Remy Holloway"): the artist
- * tag must contradict a filename artist that the album artist confirms.
+ * tag must contradict a filename artist that the album artist confirms, and the album artist
+ * must not name the tagged artist too ("Remy Holloway with Calvin Brooks & The Pilots").
  */
 fun correctedIdentity(artist: String?, albumArtist: String?, fileName: String?): Pair<String, String>? {
     val fn = filenameIdentity(fileName) ?: return null
     val fnArtist = fn.first
     if (fnArtist.isNullOrEmpty() || artist.isNullOrEmpty() || albumArtist.isNullOrEmpty() || isUnknownArtist(albumArtist)) return null
-    val confirmed = comparable(fnArtist, albumArtist) && nameScore(fnArtist, albumArtist, ::artistSimilarity) >= AGREE_MIN
-    return if (confirmed && namesConflict(fnArtist, artist, ::artistSimilarity)) fnArtist to fn.second else null
+    fun credited(name: String) = comparable(name, albumArtist) && nameScore(name, albumArtist, ::artistSimilarity) >= AGREE_MIN
+    return if (credited(fnArtist) && !credited(artist) && namesConflict(fnArtist, artist, ::artistSimilarity)) {
+        fnArtist to fn.second
+    } else null
 }

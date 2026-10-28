@@ -207,6 +207,12 @@ for i in range(600):
         a, aa = rnd.choice(artists), rnd.choice(artists + [""])
     fixed = bot.corrected_identity({"artist": a, "albumartist": aa}, bot.filename_identity(n))
     ident.append({"n": n, "artist": a, "albumartist": aa, "fixed": [fixed["artist"], fixed["title"]] if fixed else None})
+# Real library files: another song's tags, and an album artist that credits the tagged artist too
+for n, a, aa in [("VXLPRT - Quiet Collateral - 04 Classic Velvet Robbery.flac", "Tera feat. NOVA", "VXLPRT"),
+                 ("Remy Holloway - Wear Yourself Out.flac", "Calvin Brooks and The Pilots",
+                  "Remy Holloway with Calvin Brooks & The Pilots")]:
+    fixed = bot.corrected_identity({"artist": a, "albumartist": aa}, bot.filename_identity(n))
+    ident.append({"n": n, "artist": a, "albumartist": aa, "fixed": [fixed["artist"], fixed["title"]] if fixed else None})
 out["identity"] = ident
 
 # --- original release selection (bot.get_true_original_album_mb) ---------------------------

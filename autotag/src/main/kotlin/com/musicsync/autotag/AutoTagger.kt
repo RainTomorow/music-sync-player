@@ -45,6 +45,10 @@ class Proposal(
     val identityConflict: Pair<String, String>? = null,
     /** The file's lyrics belong to that other song and nothing replaces them. */
     val dropLyrics: Boolean = false,
+    /** The artist's Bandcamp album, for albums MusicBrainz doesn't list. */
+    val bandcamp: BandcampRelease? = null,
+    /** Fields whose new value only adds precision (2013 -> 2013-05-26, 4 -> 4/12). */
+    val upgrades: Set<Field> = emptySet(),
 ) {
     /** Fields whose proposed value differs from the current one. */
     fun changes(current: TrackTags): Map<Field, String> =
@@ -68,7 +72,9 @@ class AutoTagOptions(
  * returned [Proposal]. Like the music-sync tagger: existing synced lyrics are never replaced,
  * plain lyrics are only upgraded to synced ones, "[Instrumental]" is written only when the
  * title says so or every source agrees, and a track whose tags name another song (per its
- * filename and album artist) is looked up by the filename.
+ * filename and album artist) is looked up by the filename. Albums MusicBrainz doesn't list get
+ * their full date and track count from the artist's Bandcamp, and a cover the album's other
+ * tracks share (found by the app) comes before any store's.
  */
 class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) -> Unit = {}) {
     private val lines = ArrayList<String>()
@@ -76,7 +82,7 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
     private val releases = ReleaseLookup(http, log)
     private val lyricsFinder = LyricsFinder(http, log)
 
-    fun lookup(original: TrackTags, options: AutoTagOptions = AutoTagOptions()): Proposal {
+    fun lookup(original: TrackTags, options: AutoTagOptions = AutoTagOptions(), albumCover: Cover? = null): Proposal {
         synchronized(lines) { lines.clear() }
         val fixed = correctedIdentity(original.artist, original.albumArtist, original.fileName)
         if (fixed != null) {
@@ -120,10 +126,35 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
         if (options.genre && release?.releaseGroupId != null && !(options.onlyMissing && !tags.genre.isNullOrBlank())) {
             propose(Field.GENRE, releases.genres(release.releaseGroupId).joinToString("; ").ifEmpty { null })
         }
+        // Bandcamp only adds precision, so it applies in "fill missing" mode too, like on the Pi.
+        val upgrades = LinkedHashSet<Field>()
+        val bandcamp = if (options.release && release == null) releases.bandcamp(artist, title, tags.album, tags.duration, altTitles) else null
+        if (bandcamp != null) {
+            val date = original.date?.trim().orEmpty()
+            if (bandcamp.date != null && (date.isEmpty() || date == bandcamp.date.take(4))) {
+                values[Field.DATE] = bandcamp.date
+                upgrades += Field.DATE
+            }
+            val number = original.track.orEmpty().substringBefore('/').trim().trimStart('0')
+            val total = original.track.orEmpty().substringAfter('/', "").trim()
+            if (bandcamp.trackNumber != null && number in setOf("", bandcamp.trackNumber.toString()) && total.isEmpty()) {
+                values[Field.TRACK] = "${bandcamp.trackNumber}/${bandcamp.trackTotal}"
+                upgrades += Field.TRACK
+            }
+            log("[bandcamp] ${bandcamp.album} (${bandcamp.date ?: "?"}), track ${bandcamp.trackNumber ?: "?"} of " +
+                "${bandcamp.trackTotal} (${bandcamp.url})")
+        }
 
-        val cover = if (options.cover && !(options.onlyMissing && tags.hasCover)) {
-            releases.cover(artist, title, release, altTitles)
-        } else null
+        // The album's shared cover also replaces one that came with the other song.
+        val cover = when {
+            !options.cover -> null
+            albumCover != null && (fixed != null || !(options.onlyMissing && tags.hasCover)) -> {
+                log("[cover] the album's other tracks share a cover: used it")
+                albumCover
+            }
+            options.onlyMissing && tags.hasCover -> null
+            else -> releases.cover(artist, title, release, altTitles)
+        }
 
         var found: Candidate? = null
         if (options.lyrics) {
@@ -151,7 +182,7 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
         }
         val dropLyrics = fixed != null && !original.lyrics.isNullOrBlank() && Field.LYRICS !in values
         if (dropLyrics) log("[identity] the file's lyrics belong to that other song: remove them")
-        return Proposal(values, cover, found, release, lines.toList(), fixed, dropLyrics)
+        return Proposal(values, cover, found, release, lines.toList(), fixed, dropLyrics, bandcamp, upgrades)
     }
 
     /** Every lyrics candidate with its verdict, for the manual lyrics finder. */

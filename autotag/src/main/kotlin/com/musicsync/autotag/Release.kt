@@ -28,7 +28,16 @@ data class Release(
     val isSoundtrack: Boolean,
 )
 
-class Cover(val data: ByteArray, val mime: String, val width: Int, val height: Int, val source: String)
+/** [album]: the release the art belongs to, when known (a store hit can be a compilation). */
+class Cover(val data: ByteArray, val mime: String, val width: Int, val height: Int, val source: String, val album: String? = null) {
+    companion object {
+        /** The album's other tracks share this cover (the app finds it; like the Pi's per-album cover cache). */
+        const val ALBUM_TRACKS = "album"
+
+        fun of(data: ByteArray, source: String, album: String? = null): Cover? =
+            imageInfo(data)?.let { Cover(data, it.mime, it.width, it.height, source, album) }
+    }
+}
 
 internal fun lucene(text: String) = text.replace("\\", "\\\\").replace("\"", "\\\"")
 
@@ -39,6 +48,13 @@ private val ALBUM_NOISE = rx(
 private val ALBUM_OST = rx("$WB(the original movie sound track|original motion picture soundtrack)$WE", ignoreCase = true)
 
 internal fun cleanAlbumName(name: String): String = compact(ALBUM_OST.replace(ALBUM_NOISE.replace(name, ""), ""))
+
+/** Whether two album names are the same release ("Second Album (2011 Remaster)" is "Second Album"). */
+fun sameAlbum(a: String, b: String): Boolean {
+    val ca = cleanAlbumName(a)
+    val cb = cleanAlbumName(b)
+    return ca.isNotEmpty() && cb.isNotEmpty() && ratio(ca, cb) >= ALBUM_TAG_MATCH
+}
 
 internal fun isCloseMatch(a: String, b: String, threshold: Double = 0.82): Boolean {
     val na = compact(a)
@@ -222,16 +238,73 @@ class ReleaseLookup(
             .map { g -> g.replaceFirstChar { it.titlecase(Locale.ROOT) } }
     }
 
-    private fun download(url: String, source: String): Cover? {
+    private val bandcampCache = HashMap<String, Any>()
+
+    /** Answers are reused for this lookup's lifetime (one batch run); failed requests (null) are retried. */
+    private fun <T : Any> bandcampCached(key: String, fetch: () -> T?): T? {
+        synchronized(bandcampCache) {
+            @Suppress("UNCHECKED_CAST")
+            (bandcampCache[key] as T?)?.let { return it }
+        }
+        val value = fetch() ?: return null
+        synchronized(bandcampCache) { bandcampCache[key] = value }
+        return value
+    }
+
+    private fun bandcampSites(artist: String): List<String>? = bandcampCached("sites:" + fold(artist)) {
+        val data = mb("artist/", "query" to "artist:\"${lucene(artist)}\"", "limit" to 5) ?: return@bandcampCached null
+        val found = data.arr("artists").objects().filter {
+            it.str("id").isNotEmpty() && (it.raw("score")?.toString()?.toIntOrNull() ?: 0) >= 90 && isValidArtist(it.str("name"), artist)
+        }
+        val sites = ArrayList<String>()
+        for (a in found.take(2)) {
+            val rel = mb("artist/${a.str("id")}", "inc" to "url-rels") ?: return@bandcampCached null
+            for (link in rel.arr("relations").objects()) {
+                val url = link.obj("url").str("resource")
+                if (link.str("type") == "bandcamp" && isBandcampSite(url)) sites.add(url.trimEnd('/'))
+            }
+        }
+        sites
+    }
+
+    /**
+     * The track on the artist's Bandcamp album the album tag names, for albums MusicBrainz
+     * doesn't list; null unless the album has the track at the same length.
+     */
+    fun bandcamp(artist: String, title: String, album: String?, duration: Double?, altTitles: List<String> = emptyList()): BandcampRelease? {
+        val target = cleanAlbumName(album ?: "")
+        if (artist.isBlank() || title.isBlank() || target.isEmpty() || duration == null || duration <= 0) return null
+        val titles = listOf<String?>(title) + altTitles
+        return try {
+            for (site in bandcampSites(artist).orEmpty()) {
+                val albums = bandcampCached("albums:$site") { http.get("$site/music")?.let { bandcampAlbums(site, it.text) } }
+                for ((name, url) in albums.orEmpty()) {
+                    if (ratio(cleanAlbumName(name), target) < 0.9) continue
+                    val data = bandcampCached("album:$url") { http.get(url)?.let { bandcampAlbum(it.text) } } ?: continue
+                    if (!isValidArtist(data.artist, artist)) continue
+                    for ((trackTitle, length, number) in data.tracks) {
+                        if (isSameTitle(trackTitle, titles) && length != null && Math.abs(length - duration) <= BANDCAMP_DURATION_TOLERANCE) {
+                            return BandcampRelease(data.album, data.date, number, data.tracks.size, url)
+                        }
+                    }
+                }
+            }
+            null
+        } catch (e: Exception) {
+            log("[bandcamp] lookup failed: $e")
+            null
+        }
+    }
+
+    private fun download(url: String, source: String, album: String? = null): Cover? {
         val data = http.get(url, emptyList(), emptyMap())?.body ?: return null
-        val info = imageInfo(data) ?: return null
-        return Cover(data, info.mime, info.width, info.height, source)
+        return Cover.of(data, source, album)
     }
 
     /** Front cover of the exact release group, if it is roughly square. */
-    fun caaFront(releaseGroupId: String): Cover? {
+    fun caaFront(releaseGroupId: String, album: String? = null): Cover? {
         for (size in listOf("1200", "500")) {
-            val cover = download("$CAA_ROOT$releaseGroupId/front-$size", "coverartarchive") ?: continue
+            val cover = download("$CAA_ROOT$releaseGroupId/front-$size", "coverartarchive", album) ?: continue
             return cover.takeIf { it.height > 0 && it.width.toDouble() / it.height in 0.9..1.1 }
         }
         return null
@@ -299,8 +372,8 @@ class ReleaseLookup(
         // A fuzzy store match can be a sibling album's art; the exact release group's own
         // front cover is the safer choice when the stores aren't exact.
         val rg = release?.releaseGroupId
-        var cover = if (rg != null && !(best != null && best.score >= 0.999)) caaFront(rg) else null
-        if (cover == null && best != null) cover = download(best.artUrl, best.source)
+        var cover = if (rg != null && !(best != null && best.score >= 0.999)) caaFront(rg, release?.album) else null
+        if (cover == null && best != null) cover = download(best.artUrl, best.source, best.album)
         if (cover != null) log("[cover] ${cover.source} ${cover.width}x${cover.height}")
         return cover
     }

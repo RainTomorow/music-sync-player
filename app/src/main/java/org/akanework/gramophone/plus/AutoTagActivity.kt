@@ -39,6 +39,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import com.musicsync.autotag.AutoTagOptions
 import com.musicsync.autotag.AutoTagger
+import com.musicsync.autotag.Cover
 import com.musicsync.autotag.Field
 import com.musicsync.autotag.INSTRUMENTAL_LYRICS
 import com.musicsync.autotag.TrackTags
@@ -138,13 +139,16 @@ class AutoTagActivity : BaseComposeActivity() {
                 done = 0
                 // One tagger for the run, so its MusicBrainz rate limit spans all requests.
                 val tagger = AutoTagger()
+                val albumCovers = AlbumCovers(this@AutoTagActivity, songs)
                 for ((song, tags) in todo) {
                     if (!isActive) break
                     val name = label(song)
                     rows.add(0, Entry(name, "looking up…"))
                     try {
                         val result = withContext(Dispatchers.IO) {
-                            val p = tagger.lookup(tags, OPTIONS)
+                            // A cover is only added or, after an identity fix, replaced (it came with the other song).
+                            val needsCover = !tags.hasCover || correctedIdentity(tags.artist, tags.albumArtist, tags.fileName) != null
+                            val p = tagger.lookup(tags, OPTIONS, if (needsCover) albumCovers.forSong(song) else null)
                             val fields = p.values.mapKeys { it.key.toTagField() }.toMutableMap()
                             if (p.dropLyrics) fields[TagField.LYRICS] = ""
                             val cover = p.cover?.let { CoverChange.Replace(Picture(it.data, it.mime)) } ?: CoverChange.Keep
@@ -155,7 +159,7 @@ class AutoTagActivity : BaseComposeActivity() {
                                 if (p.values[Field.LYRICS] == INSTRUMENTAL_LYRICS) add("[Instrumental] mark")
                                 else if (Field.LYRICS in p.values) add("${p.lyrics?.kind?.name?.lowercase()} lyrics")
                                 else if (p.dropLyrics) add("removed the other song's lyrics")
-                                if (p.cover != null) add("cover")
+                                if (p.cover != null) add(if (p.cover?.source == Cover.ALBUM_TRACKS) "the album's cover" else "cover")
                                 val identity = if (p.identityConflict != null) setOf(Field.ARTIST, Field.TITLE) else emptySet()
                                 addAll(p.values.keys.filter { it != Field.LYRICS && it !in identity }.map { it.name.lowercase().replace('_', ' ') })
                             }
@@ -200,7 +204,8 @@ class AutoTagActivity : BaseComposeActivity() {
                 .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Fills in only what is missing (album, year, album artist, track, cover, synced lyrics), " +
                     "using verified matches like the Pi tagger. Songs that already have everything are skipped " +
-                    "without going online.",
+                    "without going online. A cover the album's other tracks share comes first, and albums " +
+                    "MusicBrainz doesn't list get their full date and track count from the artist's Bandcamp.",
                     style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth())

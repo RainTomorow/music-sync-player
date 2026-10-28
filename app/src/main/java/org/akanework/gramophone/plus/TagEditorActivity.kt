@@ -69,6 +69,7 @@ import androidx.media3.common.MediaItem
 import com.musicsync.autotag.AutoTagOptions
 import com.musicsync.autotag.AutoTagger
 import com.musicsync.autotag.Candidate
+import com.musicsync.autotag.Cover
 import com.musicsync.autotag.Field
 import com.musicsync.autotag.LyricsKind
 import com.musicsync.autotag.Proposal
@@ -78,6 +79,7 @@ import com.musicsync.autotag.isInstrumentalMarker
 import com.musicsync.autotag.isSynced
 import com.musicsync.autotag.lastStampMs
 import com.musicsync.autotag.lrcLines
+import com.musicsync.autotag.sameAlbum
 import com.musicsync.autotag.shiftLrc
 import com.musicsync.autotag.syncedToPlain
 import com.musicsync.tagio.AudioInfo
@@ -143,6 +145,7 @@ class TagEditorActivity : BaseComposeActivity() {
     private var busy by mutableStateOf<String?>(null)
     private var message by mutableStateOf<String?>(null)
     private var proposal by mutableStateOf<Proposal?>(null)
+    private var pendingCover by mutableStateOf<Cover?>(null)
     private var candidates by mutableStateOf<List<Candidate>?>(null)
     private var confirmDiscard by mutableStateOf(false)
 
@@ -177,10 +180,18 @@ class TagEditorActivity : BaseComposeActivity() {
     private fun currentTags() = TagSnapshot(values.toMap(), cover?.let { Picture(it, "image/*") }, info)
         .toTrackTags(item?.mediaMetadata?.durationMs, item?.getFile()?.name)
 
+    /** The cover the album's other tracks share, unless it's the one shown. */
+    private suspend fun albumCover(): Cover? {
+        val song = item ?: return null
+        return runCatching {
+            AlbumCovers(this, gramophoneApplication.reader.songListFlow.first()).forSong(song, cover, fromFile = false)
+        }.getOrNull()
+    }
+
     private fun autoFill() {
         lifecycleScope.launch {
             busy = "Looking up MusicBrainz, cover art and lyrics…"
-            val p = withContext(Dispatchers.IO) { runCatching { AutoTagger().lookup(currentTags()) } }
+            val p = withContext(Dispatchers.IO) { runCatching { AutoTagger().lookup(currentTags(), albumCover = albumCover()) } }
             busy = null
             p.onSuccess { if (it.isEmpty && it.lyrics == null) message = "Nothing verified found.\n\n" + it.log.joinToString("\n") else proposal = it }
                 .onFailure { message = "Lookup failed: ${it.message}" }
@@ -200,15 +211,23 @@ class TagEditorActivity : BaseComposeActivity() {
         lifecycleScope.launch {
             busy = "Looking for the original cover…"
             val p = withContext(Dispatchers.IO) {
-                runCatching { AutoTagger().lookup(currentTags(), AutoTagOptions(genre = false, lyrics = false)) }
+                runCatching { AutoTagger().lookup(currentTags(), AutoTagOptions(genre = false, lyrics = false), albumCover()) }
             }
             busy = null
             val found = p.getOrNull()?.cover
-            if (found == null) message = "No verified cover found." else {
-                cover = found.data
-                coverChange = CoverChange.Replace(Picture(found.data, found.mime))
+            val album = values[TagField.ALBUM].orEmpty()
+            when {
+                found == null -> message = "No verified cover found."
+                // A store may only have the song on another release (a compilation): ask first.
+                album.isNotBlank() && found.album?.let { !sameAlbum(it, album) } == true -> pendingCover = found
+                else -> useCover(found)
             }
         }
+    }
+
+    private fun useCover(found: Cover) {
+        cover = found.data
+        coverChange = CoverChange.Replace(Picture(found.data, found.mime))
     }
 
     private fun save() {
@@ -324,6 +343,22 @@ class TagEditorActivity : BaseComposeActivity() {
             AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton({ message = null }) { Text("OK") } },
                 text = { Text(it, modifier = Modifier.verticalScroll(rememberScrollState())) })
         }
+        pendingCover?.let { c ->
+            AlertDialog(
+                onDismissRequest = { pendingCover = null },
+                title = { Text("Cover of another release") },
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CoverImage(c.data, 72)
+                        Spacer(Modifier.width(12.dp))
+                        Text("${c.source} only has this song on “${c.album}”, not on “${values[TagField.ALBUM]}”. " +
+                            "Use its cover anyway?", style = MaterialTheme.typography.bodyMedium)
+                    }
+                },
+                confirmButton = { TextButton({ useCover(c); pendingCover = null }) { Text("Use it") } },
+                dismissButton = { TextButton({ pendingCover = null }) { Text("Cancel") } },
+            )
+        }
         if (confirmDiscard) {
             AlertDialog(
                 onDismissRequest = { confirmDiscard = false },
@@ -399,10 +434,15 @@ class TagEditorActivity : BaseComposeActivity() {
         val checked = remember(p) {
             mutableStateMapOf<Field, Boolean>().apply {
                 val identity = if (p.identityConflict != null) setOf(Field.ARTIST, Field.TITLE) else emptySet()
-                for ((f, _) in changes) put(f, current[f].isNullOrBlank() || f in identity || (f == Field.LYRICS && !current.hasSyncedLyrics))
+                for ((f, _) in changes) {
+                    put(f, current[f].isNullOrBlank() || f in identity || f in p.upgrades || (f == Field.LYRICS && !current.hasSyncedLyrics))
+                }
             }
         }
-        var takeCover by remember(p) { mutableStateOf(p.cover != null && cover == null) }
+        // The album's own cover also replaces one that came with another song's tags.
+        var takeCover by remember(p) {
+            mutableStateOf(p.cover != null && (cover == null || (p.cover?.source == Cover.ALBUM_TRACKS && p.identityConflict != null)))
+        }
         var dropLyrics by remember(p) { mutableStateOf(p.dropLyrics) }
         var showLog by remember(p) { mutableStateOf(false) }
         AlertDialog(
@@ -415,12 +455,16 @@ class TagEditorActivity : BaseComposeActivity() {
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     p.release?.let { Text("MusicBrainz: ${it.album} (${it.year ?: "?"})", style = MaterialTheme.typography.bodySmall) }
+                    p.bandcamp?.let {
+                        Text("Bandcamp: ${it.album} (${it.date ?: "?"}), track ${it.trackNumber ?: "?"} of ${it.trackTotal}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     if (p.cover != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { takeCover = !takeCover }) {
                             Checkbox(takeCover, { takeCover = it })
                             CoverImage(p.cover!!.data, 56)
                             Spacer(Modifier.width(8.dp))
-                            Text("Cover ${p.cover!!.width}×${p.cover!!.height} from ${p.cover!!.source}", style = MaterialTheme.typography.bodyMedium)
+                            Text(coverLabel(p.cover!!), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     for ((f, v) in changes) {
@@ -528,6 +572,9 @@ private fun decodeThumbnail(data: ByteArray, maxPx: Int): Bitmap? {
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
     return BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
+
+private fun coverLabel(c: Cover) = if (c.source == Cover.ALBUM_TRACKS) "The cover the album's other tracks share" else
+    "Cover ${c.width}×${c.height} from ${c.source}" + (c.album?.let { " (“$it”)" } ?: "")
 
 @Composable
 fun CoverImage(data: ByteArray?, sizeDp: Int) {
