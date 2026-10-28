@@ -27,21 +27,26 @@ class AlbumCovers(private val context: Context, songs: List<MediaItem>) {
 
     private suspend fun coverOf(item: MediaItem) = runCatching { SongFiles.read(context, item).cover?.data }.getOrNull()
 
-    /**
-     * The album's shared cover for [song], or null when there is none or the song already has it.
-     * [shown] is the cover the editor shows; with [fromFile] the song's file is compared instead.
-     */
-    suspend fun forSong(song: MediaItem, shown: ByteArray? = null, fromFile: Boolean = true): Cover? {
+    private suspend fun covers(key: String, members: List<MediaItem>) =
+        digests.getOrPut(key) { members.associate { it.mediaId to coverOf(it)?.let(::digest) } }
+
+    /** The cover [song]'s album shares, whether or not the song has it already. */
+    suspend fun shared(song: MediaItem): Cover? = winner(song)?.second
+
+    /** The album's shared cover when [song]'s file doesn't have it yet. */
+    suspend fun forSong(song: MediaItem): Cover? = winner(song)?.takeIf { (current, _) -> !current }?.second
+
+    /** (whether the song's file already has it, the cover the other tracks share) */
+    private suspend fun winner(song: MediaItem): Pair<Boolean, Cover>? {
         val key = key(song) ?: return null
         val members = albums[key].orEmpty().filter { SongFiles.canEdit(it) }
-        val byId = digests.getOrPut(key) { members.associate { it.mediaId to coverOf(it)?.let(::digest) } }
+        val byId = covers(key, members)
         val votes = byId.filterKeys { it != song.mediaId }.values.filterNotNull()
         val (winner, count) = votes.groupingBy { it }.eachCount().maxByOrNull { it.value } ?: return null
         if (count < 2 || count * 2 <= votes.size) return null
-        val current = if (fromFile) byId[song.mediaId] else shown?.let(::digest)
-        if (current == winner) return null
         val donor = members.firstOrNull { it.mediaId != song.mediaId && byId[it.mediaId] == winner } ?: return null
         val data = coverOf(donor)?.takeIf { digest(it) == winner } ?: return null
-        return Cover.of(data, Cover.ALBUM_TRACKS, song.mediaMetadata.albumTitle?.toString())
+        val cover = Cover.of(data, Cover.ALBUM_TRACKS, song.mediaMetadata.albumTitle?.toString()) ?: return null
+        return (byId[song.mediaId] == winner) to cover
     }
 }

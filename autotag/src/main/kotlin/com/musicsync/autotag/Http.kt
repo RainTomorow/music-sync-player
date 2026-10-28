@@ -38,11 +38,24 @@ class UrlConnectionHttp(
     private val connectTimeoutMs: Int = 6000,
     private val readTimeoutMs: Int = 15000,
     private val maxBytes: Int = 8 shl 20,
+    /** "503 busy" (MusicBrainz under load) is tried again like the Pi tagger: 3 tries, 2 s apart. */
+    private val busyRetries: Int = 2,
+    private val sleep: (Long) -> Unit = { Thread.sleep(it) },
 ) : Http {
     override fun get(url: String, params: List<Pair<String, String>>, headers: Map<String, String>): HttpResponse? {
         val full = if (params.isEmpty()) url else url + (if ('?' in url) "&" else "?") + params.joinToString("&") {
             URLEncoder.encode(it.first, "UTF-8") + "=" + URLEncoder.encode(it.second, "UTF-8")
         }
+        for (attempt in 0..busyRetries) {
+            val (status, response) = fetch(full, headers)
+            if (status != 503 || attempt == busyRetries) return response
+            sleep(2000)
+        }
+        return null
+    }
+
+    /** The HTTP status (-1 on a network error) and the response of a 200. */
+    private fun fetch(full: String, headers: Map<String, String>): Pair<Int, HttpResponse?> {
         var conn: HttpURLConnection? = null
         return try {
             conn = URL(full).openConnection() as HttpURLConnection
@@ -55,7 +68,7 @@ class UrlConnectionHttp(
             val status = conn.responseCode
             if (status != 200) {
                 conn.errorStream?.close()
-                return null
+                return status to null
             }
             val out = ByteArrayOutputStream()
             conn.inputStream.use { input ->
@@ -64,14 +77,14 @@ class UrlConnectionHttp(
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    if (out.size() > maxBytes) return null
+                    if (out.size() > maxBytes) return status to null
                 }
             }
-            HttpResponse(status, out.toByteArray())
+            status to HttpResponse(status, out.toByteArray())
         } catch (_: IOException) {
-            null
+            -1 to null
         } catch (_: RuntimeException) {
-            null
+            -1 to null
         } finally {
             conn?.disconnect()
         }

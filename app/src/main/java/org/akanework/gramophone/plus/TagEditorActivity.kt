@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -180,18 +181,21 @@ class TagEditorActivity : BaseComposeActivity() {
     private fun currentTags() = TagSnapshot(values.toMap(), cover?.let { Picture(it, "image/*") }, info)
         .toTrackTags(item?.mediaMetadata?.durationMs, item?.getFile()?.name)
 
-    /** The cover the album's other tracks share, unless it's the one shown. */
-    private suspend fun albumCover(): Cover? {
-        val song = item ?: return null
-        return runCatching {
-            AlbumCovers(this, gramophoneApplication.reader.songListFlow.first()).forSong(song, cover, fromFile = false)
-        }.getOrNull()
+    /** The cover the album's other tracks share. */
+    private suspend fun sharedAlbumCover(): Cover? = withContext(Dispatchers.IO) {
+        val song = item ?: return@withContext null
+        runCatching { AlbumCovers(this@TagEditorActivity, gramophoneApplication.reader.songListFlow.first()).shared(song) }.getOrNull()
     }
 
     private fun autoFill() {
         lifecycleScope.launch {
             busy = "Looking up MusicBrainz, cover art and lyrics…"
-            val p = withContext(Dispatchers.IO) { runCatching { AutoTagger().lookup(currentTags(), albumCover = albumCover()) } }
+            val shared = sharedAlbumCover()
+            // The album's own cover is already there: no other cover is proposed.
+            val hasIt = shared != null && cover?.contentEquals(shared.data) == true
+            val p = withContext(Dispatchers.IO) {
+                runCatching { AutoTagger().lookup(currentTags(), AutoTagOptions(cover = !hasIt), shared.takeUnless { hasIt }) }
+            }
             busy = null
             p.onSuccess { if (it.isEmpty && it.lyrics == null) message = "Nothing verified found.\n\n" + it.log.joinToString("\n") else proposal = it }
                 .onFailure { message = "Lookup failed: ${it.message}" }
@@ -210,8 +214,14 @@ class TagEditorActivity : BaseComposeActivity() {
     private fun fetchCover() {
         lifecycleScope.launch {
             busy = "Looking for the original cover…"
+            val shared = sharedAlbumCover()
+            if (shared != null && cover?.contentEquals(shared.data) == true) {
+                busy = null
+                message = "This is already the album's cover: its other tracks share it."
+                return@launch
+            }
             val p = withContext(Dispatchers.IO) {
-                runCatching { AutoTagger().lookup(currentTags(), AutoTagOptions(genre = false, lyrics = false), albumCover()) }
+                runCatching { AutoTagger().lookup(currentTags(), AutoTagOptions(genre = false, lyrics = false), shared) }
             }
             busy = null
             val found = p.getOrNull()?.cover
@@ -311,15 +321,16 @@ class TagEditorActivity : BaseComposeActivity() {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         info?.let { Text(it.describe(), style = MaterialTheme.typography.bodySmall) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AssistChip(onClick = { picker.launch("image/*") }, label = { Text("Change") },
+                        // Cover actions only; the auto-fill button in the toolbar looks up the tags.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AssistChip(onClick = { picker.launch("image/*") }, label = { Text("Change", maxLines = 1) },
                                 leadingIcon = { Icon(Icons.Filled.Image, null, Modifier.size(18.dp)) })
-                            AssistChip(onClick = ::fetchCover, enabled = busy == null, label = { Text("Online") },
+                            AssistChip(onClick = ::fetchCover, enabled = busy == null, label = { Text("Find cover", maxLines = 1) },
                                 leadingIcon = { Icon(Icons.Filled.CloudDownload, null, Modifier.size(18.dp)) })
-                        }
-                        if (cover != null) {
-                            AssistChip(onClick = { cover = null; coverChange = CoverChange.Remove }, label = { Text("Remove") },
-                                leadingIcon = { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp)) })
+                            if (cover != null) {
+                                AssistChip(onClick = { cover = null; coverChange = CoverChange.Remove }, label = { Text("Remove", maxLines = 1) },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, null, Modifier.size(18.dp)) })
+                            }
                         }
                     }
                 }
