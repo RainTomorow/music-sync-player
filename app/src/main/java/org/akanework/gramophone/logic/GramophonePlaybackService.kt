@@ -20,6 +20,7 @@ package org.akanework.gramophone.logic
 import org.akanework.gramophone.plus.BitPerfect
 import org.akanework.gramophone.plus.BitPerfectOutput
 import org.akanework.gramophone.plus.DirectOutput
+import org.akanework.gramophone.plus.Offload
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.bluetooth.BluetoothCodecStatus
@@ -61,7 +62,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
-import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.Log
@@ -121,7 +122,6 @@ import org.akanework.gramophone.logic.utils.AfFormatTracker
 import org.akanework.gramophone.logic.utils.AudioTrackInfo
 import org.akanework.gramophone.logic.utils.BtCodecInfo
 import org.akanework.gramophone.logic.utils.CircularShuffleOrder
-import org.akanework.gramophone.logic.utils.Flags
 import org.akanework.gramophone.logic.utils.LastPlayedManager
 import org.akanework.gramophone.logic.utils.LrcUtils.LrcParserOptions
 import org.akanework.gramophone.logic.utils.LrcUtils.extractAndParseLyrics
@@ -380,6 +380,9 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         rgAp = ReplayGainAudioProcessor()
         prefs.registerOnSharedPreferenceChangeListener(this)
         onSharedPreferenceChanged(prefs, null) // read initial values
+        // Gramophone+: automatic offload; the restored speed is checked once the controller connects.
+        val offloadAllowed = Offload.isAllowed(this, PlaybackParameters.DEFAULT)
+        rgAp.setOffloadEnabled(offloadAllowed)
         val player = EndedWorkaroundPlayer(
             this,
             prefs,
@@ -415,20 +418,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                     setParameters(
                         buildUponParameters()
                         .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
-                        .setAudioOffloadPreferences(
-                            TrackSelectionParameters.AudioOffloadPreferences.Builder()
-                                .apply {
-                                    val config =
-                                        prefs.getStringStrict("offload", "0")?.toIntOrNull()
-                                    // Offloaded tracks never take the bit-perfect USB path.
-                                    if (config != null && config > 0 && Flags.OFFLOAD &&
-                                        !BitPerfect.isEnabled(this@GramophonePlaybackService)) {
-                                        rgAp.setOffloadEnabled(true)
-                                        setAudioOffloadMode(TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
-                                        setIsGaplessSupportRequired(config == 2)
-                                    }
-                                }
-                                .build()))
+                        .setAudioOffloadPreferences(Offload.preferences(offloadAllowed)))
                 })
                 .setPlaybackLooper(internalPlaybackThread.looper)
                 .build(),
@@ -565,6 +555,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         addSession(mediaSession!!)
         controller = MediaBrowser.Builder(this, mediaSession!!.token).buildAsync().get()
         controller!!.addListener(this)
+        updateOffload()
         if (controller!!.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
             onAudioSessionIdChanged(controller!!.audioSessionId)
         }
@@ -786,8 +777,37 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             val boostGain = if (bitPerfect) 0 else prefs.getIntStrict("rg_boost_gain", 0)
             restart = !rgAp.setBoostGain(boostGain) || restart
         }
+        if (key == null || key == Offload.PREF || key == "rg_mode" || key == "rg_boost_gain" ||
+            key == DirectOutput.PREF || bitPerfectChanged) {
+            restart = !updateOffload() || restart
+        }
         if (bitPerfectChanged || key == DirectOutput.PREF) restart = true
         if (restart) {
+            controller?.stop()
+            controller?.prepare()
+        }
+    }
+
+    /**
+     * Gramophone+: allows or forbids audio offload for the current settings and speed (see
+     * [Offload]). Returns false when playback must restart for the change to take effect.
+     */
+    private fun updateOffload(): Boolean {
+        val player = endedWorkaroundPlayer?.exoPlayer ?: return true
+        val parameters = player.playbackParameters
+        Offload.speedChanged = parameters.speed != 1f || parameters.pitch != 1f
+        val allowed = Offload.isAllowed(this, parameters)
+        val preferences = Offload.preferences(allowed)
+        if (player.trackSelectionParameters.audioOffloadPreferences == preferences) return true
+        val applied = rgAp.setOffloadEnabled(allowed)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setAudioOffloadPreferences(preferences).build()
+        return applied
+    }
+
+    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+        // Offloaded songs may not support speed changes, so a changed speed leaves offload.
+        if (!updateOffload()) {
             controller?.stop()
             controller?.prepare()
         }
@@ -1325,6 +1345,8 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
     ) {
         audioTrackInfoCounter++
         audioTrackInfo = AudioTrackInfo.fromMedia3AudioTrackConfig(audioTrackConfig)
+        Offload.lastTrackOffloaded = audioTrackConfig.offload
+        Offload.lastTrackEncoding = audioTrackConfig.encoding
         mediaSession?.broadcastCustomCommand(
             SessionCommand(SERVICE_GET_AUDIO_FORMAT, Bundle.EMPTY),
             Bundle.EMPTY

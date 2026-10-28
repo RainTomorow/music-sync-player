@@ -17,6 +17,7 @@
 
 package org.akanework.gramophone.ui.fragments.settings
 
+import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.preference.Preference
 import org.akanework.gramophone.R
@@ -40,10 +41,20 @@ class AudioSettingsFragment : BasePreferenceFragment() {
 
     override fun onResume() {
         super.onResume()
+        updateOffloadStatus()
         findPreference<Preference>("bit_perfect_status")?.summary =
             org.akanework.gramophone.plus.BitPerfect.status
         findPreference<Preference>("direct_output_status")?.summary =
             org.akanework.gramophone.plus.DirectOutput.status
+    }
+
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+        updateOffloadStatus()
+    }
+
+    private fun updateOffloadStatus() {
+        findPreference<Preference>("audio_offload_status")?.summary =
+            org.akanework.gramophone.plus.Offload.status(requireContext())
     }
 
     override fun onPreferenceTreeClick(preference: Preference): Boolean {
