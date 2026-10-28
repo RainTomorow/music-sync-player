@@ -318,6 +318,8 @@ dependencies {
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("androidx.transition:transition-ktx:1.6.0") // <-- for predictive back TODO can we remove explicit dep now?
     implementation("com.google.android.material:material:1.13.0")
+    // Was pulled in by aboutlibraries; the folder list and flow utilities use it directly.
+    implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.4.0")
     implementation("me.zhanghai.android.fastscroll:library:1.3.0")
     val coilVersion = "3.4.0"
     implementation("io.coil-kt.coil3:coil-compose:$coilVersion")
