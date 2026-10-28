@@ -112,7 +112,6 @@ class GramophoneApplication : Application(), SingletonImageLoader.Factory,
     fun refreshLibraryAfterEdit() {
         CoroutineScope(Dispatchers.Default).launch { reader.refresh() }
     }
-        private set
 
     override fun onCreate() {
         super.onCreate()
