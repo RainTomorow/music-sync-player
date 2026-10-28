@@ -19,6 +19,7 @@ package org.akanework.gramophone.logic
 
 import org.akanework.gramophone.plus.BitPerfect
 import org.akanework.gramophone.plus.BitPerfectOutput
+import org.akanework.gramophone.plus.DirectOutput
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.bluetooth.BluetoothCodecStatus
@@ -955,7 +956,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             val boostGain = if (bitPerfect) 0 else prefs.getIntStrict("rg_boost_gain", 0)
             restart = !rgAp.setBoostGain(boostGain) || restart
         }
-        if (bitPerfectChanged) restart = true
+        if (bitPerfectChanged || key == DirectOutput.PREF) restart = true
         if (restart) {
             controller?.stop()
             controller?.prepare()

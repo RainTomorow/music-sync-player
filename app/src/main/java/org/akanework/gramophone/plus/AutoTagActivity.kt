@@ -50,6 +50,7 @@ import com.musicsync.autotag.INSTRUMENTAL_LYRICS
 import com.musicsync.tagio.CoverChange
 import com.musicsync.tagio.Picture
 import com.musicsync.tagio.TagChange
+import com.musicsync.tagio.TagField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -139,28 +140,26 @@ class AutoTagActivity : BaseComposeActivity() {
                         val result = withContext(Dispatchers.IO) {
                             val snap = SongFiles.read(this@AutoTagActivity, song)
                             val p = tagger.lookup(snap.toTrackTags(song.mediaMetadata.durationMs, song.getFile()?.name), options)
-                            p.identityConflict?.let { (a, t) ->
-                                return@withContext listOf("!tags name another song (filename: $a – $t), fix in the editor")
-                            }
-                            val fields = p.values.mapKeys { it.key.toTagField() }
+                            val fields = p.values.mapKeys { it.key.toTagField() }.toMutableMap()
+                            if (p.dropLyrics) fields[TagField.LYRICS] = ""
                             val cover = p.cover?.let { CoverChange.Replace(Picture(it.data, it.mime)) } ?: CoverChange.Keep
                             val change = TagChange(fields, cover)
                             if (!change.isEmpty) SongFiles.write(this@AutoTagActivity, song, change)
                             buildList {
+                                p.identityConflict?.let { (a, t) -> add("artist and title from the filename ($a – $t)") }
                                 if (p.values[Field.LYRICS] == INSTRUMENTAL_LYRICS) add("[Instrumental] mark")
                                 else if (Field.LYRICS in p.values) add("${p.lyrics?.kind?.name?.lowercase()} lyrics")
+                                else if (p.dropLyrics) add("removed the other song's lyrics")
                                 if (p.cover != null) add("cover")
-                                addAll(p.values.keys.filter { it != Field.LYRICS }.map { it.name.lowercase().replace('_', ' ') })
+                                val identity = if (p.identityConflict != null) setOf(Field.ARTIST, Field.TITLE) else emptySet()
+                                addAll(p.values.keys.filter { it != Field.LYRICS && it !in identity }.map { it.name.lowercase().replace('_', ' ') })
                             }
                         }
                         rows[0] = if (result.isEmpty()) {
                             Entry(name, "nothing new found")
-                        } else if (result[0].startsWith("!")) {
-                            failed++
-                            Entry(name, result[0].substring(1), false)
                         } else {
                             updated++
-                            Entry(name, "added " + result.joinToString(", "), true)
+                            Entry(name, "updated: " + result.joinToString(", "), true)
                         }
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
@@ -205,8 +204,9 @@ class AutoTagActivity : BaseComposeActivity() {
                 .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Fills in only what is missing, using verified matches (title, artist and track length must agree). " +
                     "Existing synced lyrics are never replaced; plain lyrics are upgraded to synced ones. " +
-                    "[Instrumental] is written only when the title says so or every lyrics source agrees, and " +
-                    "songs whose tags contradict their filename are skipped.",
+                    "[Instrumental] is written only when the title says so or every lyrics source agrees. " +
+                    "When the artist tag contradicts both the filename and the album artist, the artist and title " +
+                    "are taken from the filename and the other song's lyrics are removed, as on the Pi.",
                     style = MaterialTheme.typography.bodySmall)
                 Option("Lyrics (LRCLIB, NetEase, Genius)", optLyrics) { optLyrics = it }
                 Option("Cover art (Cover Art Archive, iTunes, Deezer)", optCover) { optCover = it }

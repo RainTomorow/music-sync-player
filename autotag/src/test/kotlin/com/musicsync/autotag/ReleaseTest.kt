@@ -286,16 +286,20 @@ class ReleaseTest {
     }
 
     @Test
-    fun tagsNamingAnotherSongAreNotTrustedInBatches() {
+    fun tagsNamingAnotherSongAreReplacedFromTheFilename() {
         val web = FakeWeb(linkedMapOf())
         val tags = TrackTags(title = "Velvet glitcH", artist = "Tera feat. NOVA", albumArtist = "VXLPRT",
-            fileName = "VXLPRT - Quiet Collateral - 04 Classic Velvet Robbery.flac", duration = 227.0)
-        val batch = AutoTagger(web).lookup(tags, AutoTagOptions(onlyMissing = true))
-        assertEquals("VXLPRT" to "Classic Velvet Robbery", batch.identityConflict)
-        assertTrue(batch.values.isEmpty() && web.calls.isEmpty())
-        val editor = AutoTagger(web).lookup(tags.copy(lyrics = "[00:01.00]a\n[00:02.00]b\n[00:03.00]c"),
-            AutoTagOptions(release = false, cover = false, genre = false))
-        assertEquals("VXLPRT" to "Classic Velvet Robbery", editor.values[Field.ARTIST] to editor.values[Field.TITLE])
-        assertTrue(editor.dropLyrics)
+            album = "Quiet Collateral", fileName = "VXLPRT - Quiet Collateral - 04 Classic Velvet Robbery.flac",
+            duration = 227.0, lyrics = "[00:01.00]a\n[00:02.00]b\n[00:03.00]c")
+        for (onlyMissing in listOf(true, false)) {
+            val p = AutoTagger(web).lookup(tags, AutoTagOptions(release = false, cover = false, genre = false, onlyMissing = onlyMissing))
+            assertEquals("VXLPRT" to "Classic Velvet Robbery", p.identityConflict)
+            assertEquals("VXLPRT" to "Classic Velvet Robbery", p.values[Field.ARTIST] to p.values[Field.TITLE])
+            assertNull(p.values[Field.LYRICS])
+            assertTrue(p.dropLyrics)
+            assertTrue(p.log.any { "using the filename: VXLPRT - Classic Velvet Robbery" in it })
+        }
+        assertTrue(web.calls.any { it.second.values.any { v -> "Classic Velvet Robbery" in v } })
+        assertTrue(web.calls.none { it.second.values.any { v -> "Velvet glitcH" in v } })
     }
 }

@@ -8,4 +8,6 @@
     <string name="fork_bit_perfect">Bit-perfect USB output</string>
     <string name="fork_bit_perfect_summary">Android 14+: plays to a USB DAC at each track\'s own sample rate and bit depth, unmixed and unscaled. ReplayGain, volume boost and audio offload are bypassed while this is on; set the volume on the DAC or keep the phone at full volume.</string>
     <string name="fork_bit_perfect_status">Current state</string>
+    <string name="fork_direct_output">Direct output to headphones (experimental)</string>
+    <string name="fork_direct_output_summary">Sends each track to the 3.5 mm jack through the phone\'s direct hi-res output when it has one (Xperia and most Qualcomm phones), skipping Android\'s mixer: no resampling to 48 kHz and no 16-bit mixdown. Falls back to normal output when the phone refuses. Turn the volume down before the first try.</string>
 </resources>

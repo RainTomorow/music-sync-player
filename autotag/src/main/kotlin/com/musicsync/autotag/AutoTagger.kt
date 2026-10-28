@@ -81,11 +81,7 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
         val fixed = correctedIdentity(original.artist, original.albumArtist, original.fileName)
         if (fixed != null) {
             log("[identity] tags name another song (${original.artist} - ${original.title}); " +
-                "the filename says: ${fixed.first} - ${fixed.second}")
-            if (options.onlyMissing) {
-                log("[identity] skipped: fix the artist and title in the editor first")
-                return Proposal(emptyMap(), null, null, null, lines.toList(), fixed)
-            }
+                "using the filename: ${fixed.first} - ${fixed.second}")
         }
         // The old lyrics belong to that other song, so they don't count.
         val tags = if (fixed != null) original.copy(artist = fixed.first, title = fixed.second, lyrics = null) else original
@@ -102,9 +98,10 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
             if (options.onlyMissing && !original[field].isNullOrBlank()) return
             values[field] = value
         }
+        // The identity fix replaces filled tags even in "fill missing" mode, like the Pi tagger.
         if (fixed != null) {
-            propose(Field.ARTIST, fixed.first)
-            propose(Field.TITLE, fixed.second)
+            values[Field.ARTIST] = fixed.first
+            values[Field.TITLE] = fixed.second
         }
 
         var release: Release? = null

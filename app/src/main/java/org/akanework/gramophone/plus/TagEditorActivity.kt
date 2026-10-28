@@ -397,7 +397,8 @@ class TagEditorActivity : BaseComposeActivity() {
         val changes = p.changes(current)
         val checked = remember(p) {
             mutableStateMapOf<Field, Boolean>().apply {
-                for ((f, _) in changes) put(f, current[f].isNullOrBlank() || (f == Field.LYRICS && !current.hasSyncedLyrics))
+                val identity = if (p.identityConflict != null) setOf(Field.ARTIST, Field.TITLE) else emptySet()
+                for ((f, _) in changes) put(f, current[f].isNullOrBlank() || f in identity || (f == Field.LYRICS && !current.hasSyncedLyrics))
             }
         }
         var takeCover by remember(p) { mutableStateOf(p.cover != null && cover == null) }

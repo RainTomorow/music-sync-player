@@ -33,14 +33,17 @@ class AudioSettingsFragment : BasePreferenceFragment() {
         setPreferencesFromResource(R.xml.settings_audio, rootKey)
         findPreference<Preference>("rg_boost_gain_category")!!.isVisible =
             PostAmpAudioOutputProvider.isVolumeAvailable || PostAmpAudioOutputProvider.isDpeAvailable
-        findPreference<Preference>("bit_perfect_category")!!.isVisible =
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        val usb = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        findPreference<Preference>("bit_perfect_usb")!!.isVisible = usb
+        findPreference<Preference>("bit_perfect_status")!!.isVisible = usb
     }
 
     override fun onResume() {
         super.onResume()
         findPreference<Preference>("bit_perfect_status")?.summary =
             org.akanework.gramophone.plus.BitPerfect.status
+        findPreference<Preference>("direct_output_status")?.summary =
+            org.akanework.gramophone.plus.DirectOutput.status
     }
 
     override fun onPreferenceTreeClick(preference: Preference): Boolean {
