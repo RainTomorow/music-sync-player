@@ -687,7 +687,7 @@ class FullBottomSheet
             }
         }
         if (key == null || key == "audio_quality_info") {
-            enableQualityInfo = prefs.getBooleanStrict("audio_quality_info", false)
+            enableQualityInfo = prefs.getBooleanStrict("audio_quality_info", true)
             updateQualityIndicators(
                 if (enableQualityInfo)
                     AudioFormatDetector.detectAudioFormat(currentFormat) else null
