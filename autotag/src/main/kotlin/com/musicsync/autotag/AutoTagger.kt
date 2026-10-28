@@ -57,6 +57,11 @@ class Proposal(
     val isEmpty get() = values.isEmpty() && cover == null
 }
 
+/** Empty or a placeholder the Pi tagger also ignores ("Unknown", "Track 01"). */
+internal fun isPlaceholder(value: String?) = value.isNullOrBlank() || value.trim().lowercase() in PLACEHOLDERS
+
+private val PLACEHOLDERS = setOf("unknown", "unknown artist", "track", "track 1", "track 01")
+
 class AutoTagOptions(
     val release: Boolean = true,
     val genre: Boolean = true,
@@ -89,11 +94,18 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
             log("[identity] tags name another song (${original.artist} - ${original.title}); " +
                 "using the filename: ${fixed.first} - ${fixed.second}")
         }
-        // The old lyrics belong to that other song, so they don't count.
-        val tags = if (fixed != null) original.copy(artist = fixed.first, title = fixed.second, lyrics = null) else original
+        // Tags without an artist or title: the filename names the song, as beets reads it on the Pi.
+        val named = if (fixed == null && (isPlaceholder(original.artist) || isPlaceholder(original.title))) identifyFromFilename(original) else null
+        val tags = when {
+            // The old lyrics belong to that other song, so they don't count.
+            fixed != null -> original.copy(artist = fixed.first, title = fixed.second, lyrics = null)
+            named != null -> original.copy(artist = original.artist.takeUnless(::isPlaceholder) ?: named.first,
+                title = original.title.takeUnless(::isPlaceholder) ?: named.second)
+            else -> original
+        }
         val q = makeQuery(listOf(tags.artist, tags.albumArtist), listOf(tags.title), tags.album, tags.duration)
         if (q.pairs.isEmpty()) {
-            log("[autotag] skipped: need an artist and a title")
+            log("[autotag] skipped: need an artist and a title (the tags have none, and MusicBrainz didn't confirm the filename)")
             return Proposal(emptyMap(), null, null, null, lines.toList(), fixed)
         }
         val (artist, title) = q.pairs[0]
@@ -109,10 +121,15 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
             values[Field.ARTIST] = fixed.first
             values[Field.TITLE] = fixed.second
         }
+        if (named != null) {
+            if (isPlaceholder(original.artist)) values[Field.ARTIST] = tags.artist!!
+            if (isPlaceholder(original.title)) values[Field.TITLE] = tags.title!!
+        }
 
         var release: Release? = null
         if (options.release || options.cover) {
-            release = releases.originalRelease(artist, title, tags.mbTrackId, tags.duration, altTitles, tags.album)
+            // Searched with straight quotes, as the Pi does after sanitizing the tags ("It’s" breaks the phrase).
+            release = releases.originalRelease(sanitizeQuotes(artist), sanitizeQuotes(title), tags.mbTrackId, tags.duration, altTitles, tags.album)
             log(release?.let { (if (it.album == tags.album) "[mb] kept release: " else "[mb] original release: ") +
                 "${it.album} (${it.year ?: "?"})" } ?: "[mb] no verified release")
         }
@@ -182,7 +199,17 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
         }
         val dropLyrics = fixed != null && !original.lyrics.isNullOrBlank() && Field.LYRICS !in values
         if (dropLyrics) log("[identity] the file's lyrics belong to that other song: remove them")
+        for (f in listOf(Field.TITLE, Field.ARTIST, Field.ALBUM, Field.ALBUM_ARTIST, Field.GENRE)) values.computeIfPresent(f) { _, v -> sanitizeQuotes(v) }
         return Proposal(values, cover, found, release, lines.toList(), fixed, dropLyrics, bandcamp, upgrades)
+    }
+
+    private fun identifyFromFilename(original: TrackTags): Pair<String, String>? {
+        val fn = filenameIdentity(original.fileName) ?: return null
+        val artist = original.artist.takeUnless(::isPlaceholder) ?: fn.first ?: return null
+        val title = original.title.takeUnless(::isPlaceholder) ?: fn.second
+        val found = releases.identifyFromFilename(artist, title, original.duration)
+        found?.let { (a, t) -> log("[filename] MusicBrainz confirms \"$artist - $title\" as $a - $t") }
+        return found
     }
 
     /** Every lyrics candidate with its verdict, for the manual lyrics finder. */

@@ -47,6 +47,8 @@ private val ALBUM_NOISE = rx(
 )
 private val ALBUM_OST = rx("$WB(the original movie sound track|original motion picture soundtrack)$WE", ignoreCase = true)
 
+private val WORD_RUN = Regex("[\\p{L}\\p{N}]+")
+
 internal fun cleanAlbumName(name: String): String = compact(ALBUM_OST.replace(ALBUM_NOISE.replace(name, ""), ""))
 
 /** Whether two album names are the same release ("Second Album (2011 Remaster)" is "Second Album"). */
@@ -228,6 +230,35 @@ class ReleaseLookup(
         null
     }
 
+    /**
+     * (artist, title) as MusicBrainz credits them, for a file whose tags lack them, from the artist
+     * and title its filename names. On the Pi, beets' fromfilename pass does this. A word search
+     * (the filename may carry junk like "0AB41 Owen Marsh and the Tides"), kept only when the
+     * recording's title is the filename's, its artist is named in the filename and the length agrees.
+     */
+    fun identifyFromFilename(artist: String, title: String, duration: Double?): Pair<String, String>? = try {
+        fun words(text: String) = WORD_RUN.findAll(text).joinToString(" ") { it.value }
+        val artistWords = words(artist)
+        val titleWords = words(title)
+        if (artistWords.isEmpty() || titleWords.isEmpty()) {
+            null
+        } else {
+            val data = mb("recording/", "query" to "recording:($titleWords) AND artist:($artistWords)", "limit" to 25)
+            val named = compact(artist)
+            if (data == null) log("[filename] MusicBrainz didn't answer (busy?): try again later")
+            data.arr("recordings").objects().firstNotNullOfOrNull { rec ->
+                val credited = credit(rec) ?: return@firstNotNullOfOrNull null
+                val inName = compact(credited).let { it.length >= 3 && it in named } || isValidArtist(credited, artist)
+                val ok = (rec.raw("score")?.toString()?.toIntOrNull() ?: 0) >= 70 && isSameTitle(rec.str("title"), listOf(title)) &&
+                    inName && duration != null && num(rec.raw("length")) != null && sameRecordingLength(rec, duration)
+                if (ok) sanitizeQuotes(credited) to sanitizeQuotes(rec.str("title")) else null
+            }.also { if (it == null && data != null) log("[filename] MusicBrainz has no recording of \"$artist - $title\" at this length") }
+        }
+    } catch (e: Exception) {
+        log("[filename] lookup failed: $e")
+        null
+    }
+
     /** Top genres of a release group, best first ("Synth-pop", "New wave"). */
     fun genres(releaseGroupId: String, limit: Int = 2): List<String> {
         val data = mb("release-group/$releaseGroupId", "inc" to "genres") ?: return emptyList()
@@ -301,11 +332,11 @@ class ReleaseLookup(
         return Cover.of(data, source, album)
     }
 
-    /** Front cover of the exact release group, if it is roughly square. */
-    fun caaFront(releaseGroupId: String, album: String? = null): Cover? {
+    /** Front cover of the exact release group, if it is roughly square ([ratios] of width to height). */
+    fun caaFront(releaseGroupId: String, album: String? = null, ratios: ClosedFloatingPointRange<Double> = 0.9..1.1): Cover? {
         for (size in listOf("1200", "500")) {
             val cover = download("$CAA_ROOT$releaseGroupId/front-$size", "coverartarchive", album) ?: continue
-            return cover.takeIf { it.height > 0 && it.width.toDouble() / it.height in 0.9..1.1 }
+            return cover.takeIf { it.height > 0 && it.width.toDouble() / it.height in ratios }
         }
         return null
     }
@@ -374,6 +405,9 @@ class ReleaseLookup(
         val rg = release?.releaseGroupId
         var cover = if (rg != null && !(best != null && best.score >= 0.999)) caaFront(rg, release?.album) else null
         if (cover == null && best != null) cover = download(best.artUrl, best.source, best.album)
+        // Last resort, like beets' fetchart on the Pi: the release group's own front even when it
+        // isn't square (12 Evenings is 1200x1011 and the stores don't list it).
+        if (cover == null && rg != null) cover = caaFront(rg, release?.album, 0.75..1.34)
         if (cover != null) log("[cover] ${cover.source} ${cover.width}x${cover.height}")
         return cover
     }

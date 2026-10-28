@@ -224,6 +224,18 @@ private val UNKNOWN_ARTISTS = setOf(
     "[unknown]", "<unknown>", "неизвестен", "неизвестный исполнитель", "未知",
 )
 
+/** Straight quotes and dashes (bot.py's sanitize_quotes): the Pi writes every tag this way. */
+fun sanitizeQuotes(text: String): String = buildString(text.length) {
+    for (c in text) append(
+        when (c) {
+            '‘', '’', '‚', '`', '´' -> '\''
+            '“', '”' -> '"'
+            in '‐'..'―' -> '-'
+            else -> c
+        }
+    )
+}
+
 fun isUnknownArtist(name: String?): Boolean = stripChars(fold(name), " []<>") in UNKNOWN_ARTISTS
 
 internal fun artistParts(name: String?): Pair<String, List<String>> {
