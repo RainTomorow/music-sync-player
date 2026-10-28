@@ -59,7 +59,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
@@ -137,7 +136,6 @@ import org.akanework.gramophone.logic.utils.exoplayer.GramophoneExtractorsFactor
 import org.akanework.gramophone.logic.utils.exoplayer.GramophoneMediaSourceFactory
 import org.akanework.gramophone.logic.utils.exoplayer.GramophoneRenderFactory
 import org.akanework.gramophone.ui.AudioPreviewActivity
-import org.akanework.gramophone.ui.LyricWidgetProvider
 import org.akanework.gramophone.ui.MainActivity
 import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_ALL
 import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_CLEAR
@@ -201,7 +199,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
 
     private var controller: MediaBrowser? = null
     lateinit var qb: QueueBoard
-    private val sendLyrics = Runnable { scheduleSendingLyrics(false) }
     var lyrics: SemanticLyrics? = null
         private set
     private var lyricsFromFile = false
@@ -217,7 +214,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
     private lateinit var afFormatTracker: AfFormatTracker
     private lateinit var rgAp: ReplayGainAudioProcessor
     private var rgMode = 0 // 0 = disabled, 1 = track, 2 = album, 3 = smart
-    private var updatedLyricAtLeastOnce = false
     private val downstreamFormat = hashSetOf<Pair<Any, Pair<Int, Format>>>()
     private val pendingDownstreamFormat = hashSetOf<Pair<Any, Pair<Int, Format>>>()
     private var afTrackFormat: Pair<Any, AfFormatInfo>? = null
@@ -681,7 +677,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         scope.cancel()
         endedWorkaroundPlayer!!.stop()
         handler.removeCallbacks(timer)
-        handler.removeCallbacks(sendLyrics)
         mediaSession!!.setOptOutOfMediaButtonPlaybackResumption(controller!!.currentTimeline.isEmpty)
         proxy?.let {
             it.adapter.closeProfileProxy(BluetoothProfile.A2DP, it.a2dp)
@@ -692,7 +687,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         endedWorkaroundPlayer!!.release()
         mediaSession = null
         broadcastAudioSessionClose()
-        LyricWidgetProvider.update(this)
         internalPlaybackThread.quitSafely()
         super.onDestroy()
         Log.i(TAG, "-onDestroy()")
@@ -1319,7 +1313,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                         SessionCommand(SERVICE_GET_LYRICS, Bundle.EMPTY),
                         Bundle.EMPTY
                     )
-                    scheduleSendingLyrics(true)
+                    endedWorkaroundPlayer?.updateLyricNow()
                 }
             }
         }
@@ -1415,13 +1409,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         }
     }
 
-    override fun onPlaybackParametersChanged(
-        eventTime: AnalyticsListener.EventTime,
-        playbackParameters: PlaybackParameters
-    ) {
-        scheduleSendingLyrics(false) // if speed changes
-    }
-
     override fun onPlayerError(error: PlaybackException) {
         // TODO
     }
@@ -1503,7 +1490,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        scheduleSendingLyrics(false)
         lastPlayedManager.save()
     }
 
@@ -1629,51 +1615,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             }
             lastKnownPeriodUid = newPosition.periodUid
         }
-        scheduleSendingLyrics(false)
-    }
-
-    private fun scheduleSendingLyrics(new: Boolean) {
-        handler.removeCallbacks(sendLyrics)
-        sendLyricNow(new || !updatedLyricAtLeastOnce)
-        updatedLyricAtLeastOnce = true
-        if (new) {
-            endedWorkaroundPlayer?.updateLyricNow()
-        }
-        // Only the home screen lyric widget needs per-line updates; no timers without one.
-        if (controller?.isPlaying != true || !LyricWidgetProvider.hasWidget(this)) return
-        val cPos = (controller?.contentPosition ?: 0).toULong()
-        val nextUpdate = syncedLyrics?.text?.flatMap { line ->
-            (line.words?.map { it.timeRange.first }?.filter { it > cPos } ?: listOf())
-                .let { i -> if (line.start > cPos) i + line.start else i }
-        }?.minOrNull()
-        nextUpdate?.let {
-            handler.postDelayed(
-                sendLyrics, ((it - cPos).toLong()
-                        / (controller?.playbackParameters?.speed ?: 1f)).toLong()
-            )
-        }
-    }
-
-    private fun sendLyricNow(new: Boolean) {
-        if (new)
-            LyricWidgetProvider.update(this)
-        else
-            LyricWidgetProvider.adapterUpdate(this)
-    }
-
-    fun getCurrentLyricIndex(withTranslation: Boolean): Int? {
-        val lines = syncedLyrics?.text?.mapIndexed { i, it -> i to it }?.filter {
-            it.second.start <= (controller?.currentPosition ?: 0).toULong()
-                    && (!it.second.isTranslated || withTranslation)
-        }
-        // return first non-blank line if there are are multiple lines, else the first blank like
-        val max = lines?.maxByOrNull { it.second.start }
-        if (max == null) {
-            return null
-        }
-        val maxLines =
-            lines.filter { it.second.start == max.second.start && it.second.text.isNotBlank() }
-        return maxLines.firstOrNull()?.first ?: max.first
     }
 
     override fun onForegroundServiceStartNotAllowedException() {

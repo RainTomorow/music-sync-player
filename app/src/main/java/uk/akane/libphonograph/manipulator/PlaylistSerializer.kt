@@ -28,13 +28,10 @@ import androidx.core.net.toFile
 import androidx.core.net.toUri
 import androidx.core.util.keyIterator
 import androidx.media3.common.MediaItem
-import kotlinx.coroutines.flow.Flow
 import kotlinx.parcelize.Parcelize
 import okio.Path.Companion.toOkioPath
 import org.akanework.gramophone.BuildConfig
 import org.akanework.gramophone.logic.getFile
-import org.akanework.gramophone.logic.utils.flows.IncrementalMap
-import org.akanework.gramophone.logic.utils.flows.forKey
 import org.akanework.gramophone.plus.PlaylistPaths
 import org.nift4.mediastorecompat.MediaStoreCompat
 import org.xmlpull.v1.XmlPullParser
@@ -1227,11 +1224,6 @@ object PlaylistSerializer {
             locations.filter { it.scheme == "file" }.firstNotNullOfOrNull { link ->
                 pathMap!![link.toFile().absolutePath]
             } ?: PlaylistPaths.resolve(locations, pathMap)
-        // TODO: support multiple location before shipping Reader2
-        fun resolveMediaItem2(pathMapFlow: Flow<IncrementalMap<String, MediaItem>>) =
-            locations.find { it.scheme == "file" }?.let { link ->
-                pathMapFlow.forKey(link.toFile().absolutePath)
-            }
         fun copyFromMediaItem(song: MediaItem) = copy(
             locations = if (song.getFile()?.toUriCompat()?.let { f -> locations.find { it == f } !=
                     null } == false) run {

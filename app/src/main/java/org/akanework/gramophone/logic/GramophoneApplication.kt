@@ -55,10 +55,8 @@ import org.akanework.gramophone.BuildConfig
 import org.akanework.gramophone.R
 import org.akanework.gramophone.logic.ui.BugHandlerActivity
 import org.akanework.gramophone.logic.utils.CoilArtPipeline
-import org.akanework.gramophone.ui.LyricWidgetProvider
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import org.lsposed.hiddenapibypass.LSPass
-import org.nift4.gramophone.hificore.UacManager
 import uk.akane.libphonograph.reader.FlowReader
 import java.io.File
 import java.io.IOException
@@ -114,7 +112,6 @@ class GramophoneApplication : Application(), SingletonImageLoader.Factory,
     fun refreshLibraryAfterEdit() {
         CoroutineScope(Dispatchers.Default).launch { reader.refresh() }
     }
-    lateinit var uacManager: UacManager
         private set
 
     override fun onCreate() {
@@ -240,7 +237,6 @@ class GramophoneApplication : Application(), SingletonImageLoader.Factory,
                 }
             })
         }
-        uacManager = UacManager(this)
         reader = FlowReader(
             this,
             if (BuildConfig.DISABLE_MEDIA_STORE_FILTER) MutableStateFlow(0) else
@@ -281,7 +277,6 @@ class GramophoneApplication : Application(), SingletonImageLoader.Factory,
                 nm.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
             }
 
-            LyricWidgetProvider.update(this@GramophoneApplication)
 
             delay(10000.milliseconds) // Wait until we are idle with useless IO
             withContext(Dispatchers.IO) {
