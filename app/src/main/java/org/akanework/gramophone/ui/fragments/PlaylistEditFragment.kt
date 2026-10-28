@@ -476,12 +476,12 @@ class PlaylistEditFragment : BaseFragment(false) {
         withContext(Dispatchers.IO) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 try {
-                    Files.delete(playlist.toPath())
+                    Files.deleteIfExists(playlist.toPath())
                 } catch (e: Exception) {
                     throw IOException("Failed to delete $playlist", e)
                 }
             } else {
-                if (!playlist.delete())
+                if (playlist.exists() && !playlist.delete())
                     throw IOException("Failed to delete $playlist (no details available)")
             }
         }

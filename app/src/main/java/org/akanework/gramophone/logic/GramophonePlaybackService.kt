@@ -1650,7 +1650,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (prefs.getBooleanStrict("stopPlayingWhenDismissTask", false) &&
+        if (prefs.getBooleanStrict("stopPlayingWhenDismissTask", true) &&
             rootIntent?.component != ComponentName(this, AudioPreviewActivity::class.java)
         ) {
             pauseAllPlayersAndStopSelf()

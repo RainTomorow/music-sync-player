@@ -35,6 +35,7 @@ import org.akanework.gramophone.BuildConfig
 import org.akanework.gramophone.logic.getFile
 import org.akanework.gramophone.logic.utils.flows.IncrementalMap
 import org.akanework.gramophone.logic.utils.flows.forKey
+import org.akanework.gramophone.plus.PlaylistPaths
 import org.nift4.mediastorecompat.MediaStoreCompat
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
@@ -1225,7 +1226,7 @@ object PlaylistSerializer {
         fun resolveMediaItem(pathMap: Map<String, MediaItem>?) =
             locations.filter { it.scheme == "file" }.firstNotNullOfOrNull { link ->
                 pathMap!![link.toFile().absolutePath]
-            }
+            } ?: PlaylistPaths.resolve(locations, pathMap)
         // TODO: support multiple location before shipping Reader2
         fun resolveMediaItem2(pathMapFlow: Flow<IncrementalMap<String, MediaItem>>) =
             locations.find { it.scheme == "file" }?.let { link ->

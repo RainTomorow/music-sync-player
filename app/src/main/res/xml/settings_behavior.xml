@@ -54,7 +54,7 @@
             app:iconSpaceReserved="false" />
 
         <SwitchPreferenceCompat
-            android:defaultValue="false"
+            android:defaultValue="true"
             android:key="stopPlayingWhenDismissTask"
             android:layout="@layout/preference_switch"
             android:summary="@string/settings_stop_on_dismiss_summary"
