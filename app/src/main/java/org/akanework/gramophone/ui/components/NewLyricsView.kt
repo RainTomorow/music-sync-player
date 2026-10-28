@@ -257,7 +257,7 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
 
     private fun applySize() {
         val newTextSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
-            prefs.getIntStrict("lyric_text_size", 34).toFloat(),
+            prefs.getIntStrict("lyric_text_size", 20).toFloat(),
             context.resources.displayMetrics)
         globalPaddingHorizontal = 28.5f.dpToPx(context) * newTextSize / defaultTextSize
         depth = 15f.dpToPx(context) * newTextSize / defaultTextSize
@@ -273,7 +273,7 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
         typeface = if (prefs.getBooleanStrict("lyric_bold", false)) {
             TypefaceCompat.create(context, null, 700, false)
         } else {
-            TypefaceCompat.create(context, null, 500, false)
+            TypefaceCompat.create(context, null, 400, false)
         }
         defaultTextPaint.typeface = typeface
         translationTextPaint.typeface = typeface
@@ -756,7 +756,7 @@ class NewLyricsView(context: Context, attrs: AttributeSet?) : ScrollingView2(con
             val sb = SpannableStringBuilder(it.first)
             val speaker = syncedLine?.speaker ?: it.second
             val align =
-                if (prefs.getBooleanStrict("lyric_center", false) || speaker?.isGroup == true)
+                if (prefs.getBooleanStrict("lyric_center", true) || speaker?.isGroup == true)
                     Layout.Alignment.ALIGN_CENTER
                 else if (speaker?.isVoice2 == true)
                     Layout.Alignment.ALIGN_OPPOSITE

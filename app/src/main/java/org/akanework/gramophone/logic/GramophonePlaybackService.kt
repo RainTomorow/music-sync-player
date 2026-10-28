@@ -214,6 +214,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
     private val sendLyrics = Runnable { scheduleSendingLyrics(false) }
     var lyrics: SemanticLyrics? = null
         private set
+    private var lyricsFromFile = false
     val syncedLyrics
         get() = lyrics as? SemanticLyrics.SyncedLyrics
     private lateinit var customCommands: List<CommandButton>
@@ -1161,6 +1162,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                 SERVICE_GET_LYRICS -> {
                     SessionResult(SessionResult.RESULT_SUCCESS).also {
                         it.extras.putParcelable("lyrics", lyrics)
+                        it.extras.putBoolean("lyrics_from_file", lyricsFromFile)
                     }
                 }
 
@@ -1454,12 +1456,14 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             // TODO: allow multiple lyric files/tags combining them for translations...maybe?
             val format = tracks.getFirstSelectedTrackFormatByType(C.TRACK_TYPE_AUDIO)
             var lrc: SemanticLyrics? = null
+            var fromFile = false
             if (format != null) {
                 lrc = loadAndParseLyricsFile(
                     applicationContext,
                     mediaItem?.getFile(),
                     format.sampleMimeType, options
                 )
+                fromFile = lrc != null
                 if (lrc == null) {
                     // note: wav files can have null metadata
                     val trackMetadata = format.metadata
@@ -1475,6 +1479,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             withContext(Dispatchers.Main) {
                 mediaSession?.let {
                     lyrics = lrc
+                    lyricsFromFile = fromFile
                     it.broadcastCustomCommand(
                         SessionCommand(SERVICE_GET_LYRICS, Bundle.EMPTY),
                         Bundle.EMPTY

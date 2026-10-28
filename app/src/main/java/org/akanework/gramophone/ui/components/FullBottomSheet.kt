@@ -37,7 +37,6 @@ import android.view.AbsSavedState
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewPropertyAnimator
 import android.view.WindowInsets
 import android.widget.AdapterView
@@ -64,7 +63,6 @@ import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isInvisible
-import androidx.core.view.isVisible
 import androidx.core.view.postOnAnimationDelayed
 import androidx.core.widget.NestedScrollView
 import androidx.core.widget.TextViewCompat
@@ -117,9 +115,10 @@ import org.akanework.gramophone.logic.fadOutAnimation
 import org.akanework.gramophone.logic.getAudioFormat
 import org.akanework.gramophone.logic.getBooleanStrict
 import org.akanework.gramophone.logic.wantsBlackTheme
+import org.akanework.gramophone.plus.LyricsPanel
 import org.akanework.gramophone.plus.TagEditorActivity
+import org.akanework.gramophone.plus.getLyricsAndSource
 import org.akanework.gramophone.logic.getIntStrict
-import org.akanework.gramophone.logic.getLyrics
 import org.akanework.gramophone.logic.getTimer
 import org.akanework.gramophone.logic.playOrPause
 import org.akanework.gramophone.logic.setTextAnimation
@@ -230,24 +229,11 @@ class FullBottomSheet
                 AudioFormatDetector.detectAudioFormat(currentFormat) else null
         )
     }
-    var visibilityDueToLyrics: Int = VISIBLE
-        set(value) {
-            if (field != value) {
-                field = value
-                if (visibilityDueToBottomSheet == VISIBLE) {
-                    visibility = value
-                }
-            }
-        }
     var visibilityDueToBottomSheet: Int = GONE
         set(value) {
             if (field != value) {
                 field = value
-                if (value == VISIBLE) {
-                    visibility = visibilityDueToLyrics
-                } else {
-                    visibility = value
-                }
+                visibility = value
             }
         }
     private val bottomSheetFullCover: TransformableImageView
@@ -270,7 +256,10 @@ class FullBottomSheet
     private val bottomSheetFullSeekBar: SeekBar
     private val bottomSheetFullSlider: Slider
     private val bottomSheetFullCoverFrame: MaterialCardView
-    val bottomSheetFullLyricView: LyricsView by lazy { (parent as ViewGroup).findViewById(R.id.lyric_frame)!! }
+    private val lyricsPanel: LyricsPanel
+    val bottomSheetFullLyricView: LyricsView
+    var lyricsShown = false
+        private set
     private val progressDrawable: SquigglyProgress
     private var pqs: PlaylistQueueSheet? = null
 
@@ -296,6 +285,8 @@ class FullBottomSheet
         bottomSheetPlaylistButton = findViewById(R.id.playlist)
         bottomSheetLyricButton = findViewById(R.id.lyrics)
         bottomSheetFullQualityDetails = findViewById(R.id.quality_details)
+        lyricsPanel = findViewById(R.id.lyrics_panel)
+        bottomSheetFullLyricView = lyricsPanel.lyricsView
         refreshSettings(null)
         prefs.registerOnSharedPreferenceChangeListener(this)
         activity.controllerViewModel.customCommandListeners.addCallback(activity.lifecycle) { _, command, _ ->
@@ -303,8 +294,8 @@ class FullBottomSheet
                 GramophonePlaybackService.SERVICE_TIMER_CHANGED -> updateTimer()
 
                 GramophonePlaybackService.SERVICE_GET_LYRICS -> {
-                    val parsedLyrics = instance?.getLyrics()
-                    bottomSheetFullLyricView.updateLyrics(parsedLyrics)
+                    val (parsedLyrics, fromFile) = instance?.getLyricsAndSource() ?: (null to false)
+                    lyricsPanel.updateLyrics(parsedLyrics, fromFile)
                 }
 
                 GramophonePlaybackService.SERVICE_GET_AUDIO_FORMAT -> {
@@ -554,7 +545,11 @@ class FullBottomSheet
 
         bottomSheetLyricButton.setOnClickListener {
             ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
-            bottomSheetFullLyricView.fadInAnimation(LYRIC_FADE_TRANSITION_SEC)
+            setLyricsShown(!lyricsShown)
+        }
+        lyricsPanel.onClose = { setLyricsShown(false) }
+        lyricsPanel.onEdit = {
+            instance?.currentMediaItem?.mediaId?.let { TagEditorActivity.open(context, it) }
         }
 
         bottomSheetShuffleButton.setOnClickListener {
@@ -618,34 +613,60 @@ class FullBottomSheet
             ColorUtils.ColorType.COLOR_BACKGROUND_ELEVATED,
             context
         )
+        val colorOnSurface = MaterialColors.getColor(
+            context,
+            com.google.android.material.R.attr.colorOnSurface,
+            -1
+        )
         bottomSheetFullLyricView.updateTextColor(
-            androidx.core.graphics.ColorUtils.compositeColors(
-                androidx.core.graphics.ColorUtils.setAlphaComponent(colorPrimary, 77),
-                backgroundProcessedColor
+            androidx.core.graphics.ColorUtils.setAlphaComponent(
+                colorOnSurface, LyricsPanel.INACTIVE_ALPHA
             ),
-            colorPrimary,
-            androidx.core.graphics.ColorUtils.compositeColors(
-                androidx.core.graphics.ColorUtils.setAlphaComponent(colorPrimary, 200),
-                backgroundProcessedColor
+            colorOnSurface,
+            androidx.core.graphics.ColorUtils.setAlphaComponent(
+                colorOnSurface, LyricsPanel.TRANSLATION_ALPHA
             ),
         )
+        lyricsPanel.setBackdropColor(backgroundProcessedColor)
+        lyricsPanel.setToolbarColor(colorOnSurface)
         bottomSheetFullSeekBar.progressTintList = ColorStateList.valueOf(colorPrimary)
     }
 
     override fun onSaveInstanceState(): Parcelable {
         return Bundle().apply {
             putParcelable("Super", super.onSaveInstanceState())
-            putBoolean("Lyrics", bottomSheetFullLyricView.isVisible)
+            putBoolean("Lyrics", lyricsShown)
         }
     }
 
     override fun onRestoreInstanceState(state: Parcelable?) {
         state as Bundle?
         if (state != null) {
-            bottomSheetFullLyricView.isVisible = state.getBoolean("Lyrics")
+            setLyricsShown(state.getBoolean("Lyrics"), animate = false)
             super.onRestoreInstanceState(BundleCompat.getParcelable(state, "Super", AbsSavedState::class.java))
         } else {
             super.onRestoreInstanceState(null)
+        }
+    }
+
+    /** Lyrics replace the cover and the buttons above it; the rest of the player stays usable. */
+    fun setLyricsShown(shown: Boolean, animate: Boolean = true) {
+        bottomSheetLyricButton.isChecked = shown
+        if (shown == lyricsShown) return
+        lyricsShown = shown
+        val covered = listOf(
+            bottomSheetFullCoverFrame, bottomSheetFullSlideUpButton,
+            bottomSheetTimerButton, bottomSheetPlaybackSpeedButton
+        )
+        if (!animate) {
+            lyricsPanel.visibility = if (shown) VISIBLE else GONE
+            covered.forEach { it.visibility = if (shown) INVISIBLE else VISIBLE }
+        } else if (shown) {
+            lyricsPanel.fadInAnimation(LYRIC_FADE_TRANSITION_SEC)
+            covered.forEach { it.fadOutAnimation(LYRIC_FADE_TRANSITION_SEC, INVISIBLE) }
+        } else {
+            lyricsPanel.fadOutAnimation(LYRIC_FADE_TRANSITION_SEC)
+            covered.forEach { it.fadInAnimation(LYRIC_FADE_TRANSITION_SEC) }
         }
     }
 
@@ -876,7 +897,6 @@ class FullBottomSheet
                     or WindowInsetsCompat.Type.displayCutout()
         )
         setPadding(myInsets.left, myInsets.top, myInsets.right, myInsets.bottom)
-        ViewCompat.dispatchApplyWindowInsets(bottomSheetFullLyricView, insets.clone())
         return WindowInsetsCompat.Builder(insets)
             .setInsets(
                 WindowInsetsCompat.Type.systemBars()
@@ -1123,14 +1143,13 @@ class FullBottomSheet
             ctx
         )
 
-        val lyricsTextColor = androidx.core.graphics.ColorUtils.compositeColors(
-            androidx.core.graphics.ColorUtils.setAlphaComponent(colorPrimary, 77),
-            backgroundProcessedColor
+        // Translucent, not composited: the lyrics sit on the blurred cover, not on a flat colour.
+        val lyricsTextColor = androidx.core.graphics.ColorUtils.setAlphaComponent(
+            colorOnSurface, LyricsPanel.INACTIVE_ALPHA
         )
 
-        val lyricsHighlightTlColor = androidx.core.graphics.ColorUtils.compositeColors(
-            androidx.core.graphics.ColorUtils.setAlphaComponent(colorPrimary, 200),
-            backgroundProcessedColor
+        val lyricsHighlightTlColor = androidx.core.graphics.ColorUtils.setAlphaComponent(
+            colorOnSurface, LyricsPanel.TRANSLATION_ALPHA
         )
 
         if (animate) {
@@ -1207,7 +1226,7 @@ class FullBottomSheet
                     setBackgroundColor(
                         animation.animatedValue as Int
                     )
-                    bottomSheetFullLyricView.setBackgroundColor(
+                    lyricsPanel.setBackdropColor(
                         animation.animatedValue as Int
                     )
                 }
@@ -1225,7 +1244,6 @@ class FullBottomSheet
                         ColorStateList.valueOf(progressColor)
                     bottomSheetFullSeekBar.thumbTintList =
                         ColorStateList.valueOf(progressColor)
-                    bottomSheetFullLyricView.updateHighlightColor(progressColor)
                 }
                 duration = BACKGROUND_COLOR_TRANSITION_SEC
             }
@@ -1274,6 +1292,8 @@ class FullBottomSheet
                         ColorStateList.valueOf(progressColor)
                     bottomSheetFullSlideUpButton.iconTint =
                         ColorStateList.valueOf(progressColor)
+                    bottomSheetFullLyricView.updateHighlightColor(progressColor)
+                    lyricsPanel.setToolbarColor(progressColor)
                 }
                 duration = BACKGROUND_COLOR_TRANSITION_SEC
             }
@@ -1350,7 +1370,8 @@ class FullBottomSheet
         currentJob = null
         postOnAnimation {
             setBackgroundColor(backgroundProcessedColor)
-            bottomSheetFullLyricView.setBackgroundColor(backgroundProcessedColor)
+            lyricsPanel.setBackdropColor(backgroundProcessedColor)
+            lyricsPanel.setToolbarColor(colorOnSurface)
             bottomSheetFullTitle.setTextColor(
                 colorPrimary
             )
@@ -1381,7 +1402,7 @@ class FullBottomSheet
             )
             bottomSheetFullLyricView.updateTextColor(
                 lyricsTextColor,
-                colorPrimary,
+                colorOnSurface,
                 lyricsHighlightTlColor,
             )
 
@@ -1439,6 +1460,7 @@ class FullBottomSheet
                 scale(Scale.FILL)
                 error(R.drawable.ic_default_cover)
             }
+            lyricsPanel.setCover(mediaItem?.mediaMetadata?.artworkUri)
             if (DynamicColors.isDynamicColorAvailable() &&
                 prefs.getBooleanStrict("content_based_color", true)
             ) {

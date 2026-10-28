@@ -196,7 +196,7 @@ class LegacyLyricsAdapter(
 
     fun updateLyricStatus() {
         isBoldEnabled = prefs.getBooleanStrict("lyric_bold", false)
-        isLyricCentered = prefs.getBooleanStrict("lyric_center", false)
+        isLyricCentered = prefs.getBooleanStrict("lyric_center", true)
         forceNoAnimation = prefs.getBooleanStrict("lyric_no_animation", false)
     }
 

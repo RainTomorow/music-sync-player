@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?><!-- Lyrics in place of the cover: blurred cover behind, toolbar on top -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:parentTag="android.widget.FrameLayout">
+
+    <ImageView
+        android:id="@+id/lyrics_backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <View
+        android:id="@+id/lyrics_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <org.akanework.gramophone.plus.LyricsFadeLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="52dp">
+
+        <org.akanework.gramophone.ui.components.LyricsView
+            android:id="@+id/lyric_frame"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:keepScreenOn="true" />
+
+    </org.akanework.gramophone.plus.LyricsFadeLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="24dp"
+        android:paddingEnd="12dp">
+
+        <TextView
+            android:id="@+id/lyrics_source"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.04"
+            android:singleLine="true"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="15sp"
+            app:textFontWeight="500"
+            tools:text="Embedded lyrics · synced" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/lyrics_edit"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/rp_buttons"
+            android:contentDescription="@string/fork_edit_tags"
+            android:insetLeft="0dp"
+            android:insetTop="0dp"
+            android:insetRight="0dp"
+            android:insetBottom="0dp"
+            app:icon="@drawable/ic_edit"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconSize="22dp"
+            app:iconTint="?attr/colorOnSurface"
+            app:tooltipText="@string/fork_edit_tags" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/lyrics_text_size"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/rp_buttons"
+            android:contentDescription="@string/settings_font_size"
+            android:insetLeft="0dp"
+            android:insetTop="0dp"
+            android:insetRight="0dp"
+            android:insetBottom="0dp"
+            app:icon="@drawable/ic_text_fields"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconSize="22dp"
+            app:iconTint="?attr/colorOnSurface"
+            app:tooltipText="@string/settings_font_size" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/lyrics_close"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/rp_buttons"
+            android:contentDescription="@string/fork_lyrics_close"
+            android:insetLeft="0dp"
+            android:insetTop="0dp"
+            android:insetRight="0dp"
+            android:insetBottom="0dp"
+            app:icon="@drawable/ic_close"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconSize="22dp"
+            app:iconTint="?attr/colorOnSurface"
+            app:tooltipText="@string/fork_lyrics_close" />
+
+    </LinearLayout>
+
+</merge>

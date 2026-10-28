@@ -441,4 +441,15 @@
             app:tooltipText="@string/current_playlist" />
     </LinearLayout>
 
+    <!-- Lyrics take the place of the cover and the buttons on it -->
+    <org.akanework.gramophone.plus.LyricsPanel
+        android:id="@+id/lyrics_panel"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="@id/album_cover_frame"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
 </merge>
