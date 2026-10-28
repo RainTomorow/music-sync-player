@@ -136,7 +136,7 @@ class AutoTagger(http: Http = UrlConnectionHttp(), private val sink: (String) ->
                 upgrades += Field.DATE
             }
             val number = original.track.orEmpty().substringBefore('/').trim().trimStart('0')
-            val total = original.track.orEmpty().substringAfter('/', "").trim()
+            val total = original.track.orEmpty().substringAfter('/', "").trim().trimStart('0') // beets writes 0
             if (bandcamp.trackNumber != null && number in setOf("", bandcamp.trackNumber.toString()) && total.isEmpty()) {
                 values[Field.TRACK] = "${bandcamp.trackNumber}/${bandcamp.trackTotal}"
                 upgrades += Field.TRACK

@@ -71,6 +71,8 @@ class BandcampTest {
         val filled = AutoTagger(bandcampWeb()).lookup(tags.copy(date = null, track = "4/10"),
             AutoTagOptions(genre = false, cover = false, lyrics = false))
         assertEquals(mapOf(Field.DATE to "2013-05-26"), filled.values)
+        val zero = AutoTagger(bandcampWeb()).lookup(tags.copy(track = "4/0"), AutoTagOptions(genre = false, cover = false, lyrics = false))
+        assertEquals("4/12", zero.values[Field.TRACK])
     }
 
     @Test
