@@ -77,15 +77,6 @@ import org.akanework.gramophone.BuildConfig
 import org.akanework.gramophone.R
 import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_GET_AUDIO_FORMAT
 import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_GET_LYRICS
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_AGE
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_DEL
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_GET_INACTIVE_LIST
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_GET_QUEUE_FOR_UI
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_LOAD_QUEUE
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_PIN_QUEUE
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_RENAME_QUEUE
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_REORDER
-import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QB_UNPIN_QUEUE
 import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_QUERY_TIMER
 import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_SET_MEDIA_ITEMS_ATOMIC
 import org.akanework.gramophone.logic.GramophonePlaybackService.Companion.SERVICE_SET_MEDIA_ITEMS_SEAMLESSLY
@@ -95,7 +86,6 @@ import org.akanework.gramophone.logic.utils.AudioFormatDetector
 import org.akanework.gramophone.logic.utils.AudioTrackInfo
 import org.akanework.gramophone.logic.utils.BtCodecInfo
 import org.akanework.gramophone.logic.utils.CalculationUtils
-import org.akanework.gramophone.logic.utils.Flags
 import org.akanework.gramophone.logic.utils.MediaItemList
 import org.akanework.gramophone.logic.utils.ReplayGainUtil
 import org.akanework.gramophone.logic.utils.SemanticLyrics
@@ -303,23 +293,21 @@ fun MediaController.setTimer(value: Int, waitUntilSongEnd: Boolean) {
     )
 }
 
-fun MediaController.setMediaItemsSeamlessly(items: List<MediaItem>, position: Int, title: String) {
+fun MediaController.setMediaItemsSeamlessly(items: List<MediaItem>, position: Int) {
     sendCustomCommand(
         SessionCommand(SERVICE_SET_MEDIA_ITEMS_SEAMLESSLY, Bundle.EMPTY).apply {
             customExtras.putBinder("items", MediaItemList(items))
             customExtras.putInt("position", position)
-            customExtras.putString("title", title)
         }, Bundle.EMPTY
     )
 }
 
-fun MediaController.setMediaItemsWithTitle(items: List<MediaItem>, position: Int = C.INDEX_UNSET, title: String,
+fun MediaController.setMediaItemsAtomic(items: List<MediaItem>, position: Int = C.INDEX_UNSET,
                                         shuffleEnabled: Boolean? = null, repeatMode: @Player.RepeatMode Int? = null) {
     sendCustomCommand(
         SessionCommand(SERVICE_SET_MEDIA_ITEMS_ATOMIC, Bundle.EMPTY).apply {
             customExtras.putBinder("items", MediaItemList(items))
             customExtras.putInt("position", position)
-            customExtras.putString("title", title)
             if (shuffleEnabled != null)
                 customExtras.putBoolean("shuffleEnabled", shuffleEnabled)
             if (repeatMode != null)
@@ -381,108 +369,6 @@ fun MediaController.getAudioFormat(): AudioFormatDetector.AudioFormats =
             BundleCompat.getParcelable(it, "bt", BtCodecInfo::class.java)
         )
     }
-
-// TODO we do not really need binder for this anymore
-fun MediaController.getInactiveQueues(): List<MultiQueueObject> =
-    sendCustomCommand(
-        SessionCommand(SERVICE_QB_GET_INACTIVE_LIST, Bundle.EMPTY),
-        Bundle.EMPTY
-    ).get().extras.run {
-        val binder = getBinder("allQueues")!!
-        MultiQueueList.getList(binder)
-    }
-
-// TODO: call without media list
-fun MediaController.getInactiveQueue(queueId: Long): MultiQueueObject? =
-    sendCustomCommand(
-        SessionCommand(SERVICE_QB_GET_QUEUE_FOR_UI, Bundle.EMPTY).apply {
-            customExtras.putLong("queueId", queueId)
-        }, Bundle.EMPTY
-    ).get().extras.run {
-        val binder = getBinder("allQueues")!!
-        MultiQueueList.getList(binder).firstOrNull()
-    }
-
-/**
- * Get full [MultiQueueObject] object with media items and shuffle order.
- *
- * @param queueId Inactive queue id, or specify -1 to retrieve the active queue.
- */
-fun MediaController.getQueueForUi(queueId: Long = -1L): Pair<MutableList<Int>, MultiQueueObject>? {
-    return sendCustomCommand(
-        SessionCommand(SERVICE_QB_GET_QUEUE_FOR_UI, Bundle.EMPTY).apply {
-            customExtras.putLong("queueId", queueId)
-        }, Bundle.EMPTY
-    ).get().extras.run {
-        val binder = getBinder("allQueues")!!
-        MultiQueueList.getList(binder).map { mq ->
-            val indexes: MutableList<Int> = if (mq.shuffleOrder?.data == null) {
-                (0 until mq.getSize()).toMutableList()
-            } else {
-                mq.shuffleOrder!!.data!!.toMutableList()
-            }
-
-            Pair(indexes, mq)
-        }.firstOrNull()
-    }
-}
-
-fun MediaController.loadQueue(queueId: Long, startIndex: Int = C.INDEX_UNSET) {
-    sendCustomCommand(
-        SessionCommand(SERVICE_QB_LOAD_QUEUE, Bundle.EMPTY).apply {
-            customExtras.putLong("queueId", queueId)
-            customExtras.putInt("startIndex", startIndex)
-        }, Bundle.EMPTY
-    )
-}
-
-fun MediaController.pinQueue(queueId: Long) =
-    sendCustomCommand(
-        SessionCommand(SERVICE_QB_PIN_QUEUE, Bundle.EMPTY).apply {
-            customExtras.putLong("queueId", queueId)
-        }, Bundle.EMPTY
-    )
-
-
-fun MediaController.unpinQueue(queueId: Long) =
-    sendCustomCommand(
-        SessionCommand(SERVICE_QB_UNPIN_QUEUE, Bundle.EMPTY).apply {
-            customExtras.putLong("queueId", queueId)
-        }, Bundle.EMPTY
-    )
-
-
-fun MediaController.deleteQueue(queueId: Long) =
-    sendCustomCommand(
-        SessionCommand(SERVICE_QB_DEL, Bundle.EMPTY).apply {
-            customExtras.putLong("queueId", queueId)
-        }, Bundle.EMPTY
-    )
-
-fun MediaController.reorderQueue(from: Int, to: Int) =
-    sendCustomCommand(
-        SessionCommand(SERVICE_QB_REORDER, Bundle.EMPTY).apply {
-            customExtras.putInt("from", from)
-            customExtras.putInt("to", to)
-        }, Bundle.EMPTY
-    )
-
-fun MediaController.renameQueue(queueId: Long, title: String, dryRun: Boolean): Boolean =
-    sendCustomCommand(
-        SessionCommand(SERVICE_QB_RENAME_QUEUE, Bundle.EMPTY).apply {
-            customExtras.putLong("queueId", queueId)
-            customExtras.putString("title", title)
-            customExtras.putBoolean("dryRun", dryRun)
-        }, Bundle.EMPTY
-    ).get().extras.run {
-        if (containsKey("status"))
-            getBoolean("status")
-        else throw IllegalArgumentException("expected status to be set")
-    }
-
-fun MediaController.age() {
-    sendCustomCommand(SessionCommand(SERVICE_QB_AGE, Bundle.EMPTY), Bundle.EMPTY)
-}
 
 fun Tracks.getFirstSelectedTrackFormatByType(type: @C.TrackType Int): Format? {
     for (i in groups) {
@@ -776,37 +662,6 @@ operator fun PaddingValues.plus(other: PaddingValues): PaddingValues = PaddingVa
             other.calculateEndPadding(LayoutDirection.Ltr),
     bottom = this.calculateBottomPadding() + other.calculateBottomPadding(),
 )
-
-/**
- * Assign a title to a queue by embedding it into the first media item's mediaId. For use where
- * Media Session commands are unavailable. Use SERVICE_SET_MEDIA_ITEMS_SEAMLESSLY where possible.
- * If no title is given, no changes are made..
- */
-fun queueWithTitle(mediaItems: List<MediaItem>, mqTitle: String?): List<MediaItem> {
-    if (!Flags.MQ_PREVIEW || mediaItems.isEmpty() || mqTitle == null) return mediaItems
-    val firstMediaItem = mediaItems.first()
-//    if (firstMediaItem.mediaId.startsWith("mq_title")) {
-//        Log.d("queueWithTitle", "we have a title already, id: ${firstMediaItem.mediaId}")
-//    }
-    val newFirstMediaItem = firstMediaItem.buildUpon()
-        .setMediaId("mq_title:$mqTitle:"+firstMediaItem.mediaId)
-        .build()
-    return listOf(newFirstMediaItem) + mediaItems.drop(1)
-}
-
-/**
- * Parse the queue title and the media id from a media item.
- */
-fun parseQueueTitle(mediaItem: MediaItem): Pair<String, String?> {
-    return if (mediaItem.mediaId.startsWith("mq_title")) {
-        var title = mediaItem.mediaId.substringAfter("mq_title:")
-        val mediaId = title.substringAfter(":")
-        title = title.substringBefore(":")
-        Pair(mediaId, title)
-    } else {
-        Pair(mediaItem.mediaId, null)
-    }
-}
 
 fun ContentResolver.queryWithPending(uri: Uri, projection: Array<String>, selection: String?,
                                      selectionArgs: Array<String>?, sortOrder: String?,

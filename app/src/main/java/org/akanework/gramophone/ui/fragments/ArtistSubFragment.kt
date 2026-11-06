@@ -75,13 +75,12 @@ class ArtistSubFragment : BaseFragment(true), PopupTextProvider {
         }.map { it.find { it.id == id } }
         val title = item.map { it?.title ?: requireContext().getString(R.string.unknown_artist) }
         albumAdapter = AlbumAdapter(
-            this, title, item.map { it?.albumList },
+            this, item.map { it?.albumList },
             isSubFragment = itemType
         )
         albumAdapter.decorAdapter.jumpDownPos = { albumAdapter.concatAdapter.itemCount }
         songAdapter = SongAdapter(
             this,
-            title,
             item.map { it?.songList },
             isSubFragment = itemType
         )

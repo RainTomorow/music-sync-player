@@ -78,12 +78,12 @@ class LibraryTreeLoader(
     private fun mapDomainItemToMediaItem(item: Any): MediaItem? {
         return when (item) {
             is Album -> createFolderItem(
-                "mq_title:${item.title}:album_${item.id}", item.title ?: "", MediaMetadata.MEDIA_TYPE_ALBUM,
+                "album_${item.id}", item.title ?: "", MediaMetadata.MEDIA_TYPE_ALBUM,
                 subtitle = item.albumArtist ?: item.songList.firstOrNull()?.mediaMetadata?.artist?.toString(),
                 artworkUri = item.cover, isPlayable = item.songList.isNotEmpty(), isBrowsable = false
             )
             is Artist -> createFolderItem(
-                "mq_title:${item.title}:artist_${item.title}", item.title ?: "", MediaMetadata.MEDIA_TYPE_ARTIST,
+                "artist_${item.title}", item.title ?: "", MediaMetadata.MEDIA_TYPE_ARTIST,
                 subtitle = context.resources.getQuantityString(R.plurals.songs, item.songList.size, item.songList.size),
                 artworkUri = item.albumList.firstOrNull()?.cover, isPlayable = item.songList.isNotEmpty(), isBrowsable = false
             )
@@ -91,20 +91,20 @@ class LibraryTreeLoader(
                 val title = item.title ?: ""
                 val icon = item.songList.firstOrNull()?.mediaMetadata?.artworkUri
                 val id = "playlist_${item.id}"
-                createFolderItem("mq_title:${title}:$id", title, MediaMetadata.MEDIA_TYPE_PLAYLIST, artworkUri = icon, isPlayable = item.songList.isNotEmpty(), isBrowsable = false)
+                createFolderItem(id, title, MediaMetadata.MEDIA_TYPE_PLAYLIST, artworkUri = icon, isPlayable = item.songList.isNotEmpty(), isBrowsable = false)
             }
             is Genre -> createFolderItem(
-                "mq_title:${item.title}:genre_${item.id}", item.title ?: context.getString(R.string.unknown_genre), MediaMetadata.MEDIA_TYPE_GENRE,
+                "genre_${item.id}", item.title ?: context.getString(R.string.unknown_genre), MediaMetadata.MEDIA_TYPE_GENRE,
                 subtitle = context.resources.getQuantityString(R.plurals.songs, item.songList.size, item.songList.size),
                 isPlayable = item.songList.isNotEmpty(), isBrowsable = false, artworkUri = null
             )
             is Date -> createFolderItem(
-                "mq_title:${item.title}:date_${item.id}", item.title ?: context.getString(R.string.unknown_year), MediaMetadata.MEDIA_TYPE_YEAR,
+                "date_${item.id}", item.title ?: context.getString(R.string.unknown_year), MediaMetadata.MEDIA_TYPE_YEAR,
                 subtitle = context.resources.getQuantityString(R.plurals.songs, item.songList.size, item.songList.size),
                 isPlayable = item.songList.isNotEmpty(), isBrowsable = false, artworkUri = null
             )
             is FileNode -> createFolderItem(
-                "mq_title:${item.folderName}:folder_${item.folderName}", item.folderName, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+                "folder_${item.folderName}", item.folderName, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
                 subtitle = context.resources.getQuantityString(R.plurals.items, item.folderList.size + item.songList.size, item.folderList.size + item.songList.size),
                 isPlayable = item.songList.isNotEmpty() || item.folderList.isNotEmpty(), isBrowsable = false
             )
@@ -187,7 +187,7 @@ class LibraryTreeLoader(
                     }
                     "albums" -> sortList(app.reader.albumListFlow.first(), LibraryAdapterTypes.ALBUM, Sorter(AlbumAdapter.StoreAlbumHelper, null)).map { mapDomainItemToMediaItem(it)!! }
                     "artists" -> sortList(app.reader.artistListFlow.first(), LibraryAdapterTypes.ARTIST, Sorter(ArtistAdapter.StoreArtistHelper, null)).map { mapDomainItemToMediaItem(it)!! }
-                    "songs" -> queueWithTitle(sortList(app.reader.songListFlow.first(), LibraryAdapterTypes.SONG, Sorter(SongAdapter.MediaItemHelper, null)), context.getString(R.string.category_songs))
+                    "songs" -> sortList(app.reader.songListFlow.first(), LibraryAdapterTypes.SONG, Sorter(SongAdapter.MediaItemHelper, null))
                     "playlists" -> sortList(app.reader.playlistListFlow.first(), LibraryAdapterTypes.PLAYLIST, Sorter(PlaylistAdapter.StorePlaylistHelper, null)).map { mapDomainItemToMediaItem(it)!! }
                     "genres" -> sortList(app.reader.genreListFlow.first(), LibraryAdapterTypes.GENRE, Sorter(GenreAdapter.StoreGenreHelper, null)).map { mapDomainItemToMediaItem(it)!! }
                     "dates" -> sortList(app.reader.dateListFlow.first(), LibraryAdapterTypes.DATE, Sorter(DateAdapter.StoreDateHelper, null)).map { mapDomainItemToMediaItem(it)!! }
@@ -277,11 +277,10 @@ class LibraryTreeLoader(
         query: String, page: Int, pageSize: Int, params: LibraryParams?
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future(Dispatchers.Default) {
         try {
-            val title = context.getString(R.string.search_query, query)
             val list = searchForMediaItem(query)
             val finalPageSize = pageSize.coerceAtMost(200)
             val pagedList = list.asSequence().drop(page * finalPageSize).take(finalPageSize).toList()
-            LibraryResult.ofItemList(ImmutableList.copyOf(queueWithTitle(pagedList, title)), params)
+            LibraryResult.ofItemList(ImmutableList.copyOf(pagedList), params)
         } catch (e: Exception) {
             Log.w(tag, "getSearchResult failed for $query", e)
             LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_UNKNOWN)
@@ -310,13 +309,6 @@ class LibraryTreeLoader(
     ): ListenableFuture<ExpandedMediaItems> = scope.future(Dispatchers.Default) {
         var startingIndex: Int? = null
         val resultList = mutableListOf<MediaItem>()
-        var title: String? = null
-
-        val mediaItems = listOf(mediaItems.first().let {
-            val idWithTitle = parseQueueTitle(it)
-            title = idWithTitle.second
-            it.buildUpon().setMediaId(idWithTitle.first).build()
-        }) + mediaItems.drop(1)
 
         for (item in mediaItems) {
             if (item.localConfiguration != null) {
@@ -346,7 +338,7 @@ class LibraryTreeLoader(
                 throw UnsupportedOperationException("can't do anything with $item")
             }
         }
-        ExpandedMediaItems(queueWithTitle(resultList , title), startingIndex)
+        ExpandedMediaItems(resultList, startingIndex)
     }
 
 

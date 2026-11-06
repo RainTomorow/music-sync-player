@@ -29,13 +29,11 @@ import androidx.media3.common.Player.REPEAT_MODE_OFF
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.akanework.gramophone.R
 import org.akanework.gramophone.logic.ui.ItemHeightHelper
 import org.akanework.gramophone.logic.ui.MyRecyclerView
 import org.akanework.gramophone.logic.ui.QuickLinearSmoothScroller
-import org.akanework.gramophone.logic.setMediaItemsWithTitle
+import org.akanework.gramophone.logic.setMediaItemsAtomic
 import org.akanework.gramophone.ui.fragments.AdapterFragment
 import org.akanework.gramophone.ui.getAdapterType
 
@@ -204,9 +202,8 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                 val controller = adapter.getActivity().getPlayer()
                 val songList = adapter.getSongList()
                 controller?.apply {
-                    setMediaItemsWithTitle(
+                    setMediaItemsAtomic(
                         songList,
-                        title = runBlocking { adapter.queueTitle!!.first() },
                         shuffleEnabled = false,
                         repeatMode = REPEAT_MODE_OFF,
                     )
@@ -220,9 +217,8 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                 val controller = adapter.getActivity().getPlayer()
                 controller?.apply {
                     list.takeIf { it.isNotEmpty() }?.also { albums ->
-                        setMediaItemsWithTitle(
+                        setMediaItemsAtomic(
                             albums.flatMap { it.songList },
-                            title = runBlocking { adapter.queueTitle.first() },
                             shuffleEnabled = false,
                             repeatMode = REPEAT_MODE_OFF,
                         )
@@ -238,9 +234,8 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                 val songList = adapter.getSongList()
                 val controller = adapter.getActivity().getPlayer()
                 controller?.apply {
-                    setMediaItemsWithTitle(
+                    setMediaItemsAtomic(
                         songList,
-                        title = runBlocking { adapter.queueTitle!!.first() },
                         shuffleEnabled = true,
                     )
                     if (songList.isNotEmpty()) {
@@ -253,10 +248,8 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                 val controller = adapter.getActivity().getPlayer()
                 controller?.apply {
                     list.takeIf { it.isNotEmpty() }?.also { albums ->
-                        setMediaItemsWithTitle(
+                        setMediaItemsAtomic(
                             albums.shuffled().flatMap { it.songList },
-                            title = context.getString(R.string.shuffled,
-                                    runBlocking { adapter.queueTitle.first() }),
                             shuffleEnabled = false,
                             repeatMode = REPEAT_MODE_OFF,
                         )

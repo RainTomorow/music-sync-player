@@ -70,7 +70,6 @@ import org.akanework.gramophone.logic.utils.flows.PauseManagingSharedFlow.Compan
 import org.akanework.gramophone.logic.utils.flows.repeatPausingWithLifecycle
 import org.akanework.gramophone.ui.MainActivity
 import org.akanework.gramophone.ui.components.CustomGridLayoutManager
-import org.akanework.gramophone.ui.components.NowPlayingDrawable
 import org.akanework.gramophone.ui.fragments.AdapterFragment
 import org.akanework.gramophone.ui.getAdapterType
 import uk.akane.libphonograph.items.Item
@@ -284,7 +283,6 @@ abstract class BaseAdapter<T : Any>(
         view: View,
     ) : RecyclerView.ViewHolder(view) {
         val songCover: ImageView = view.findViewById(R.id.cover)
-        val nowPlaying: ImageView = view.findViewById(R.id.now_playing)
         val title: TextView = view.findViewById(R.id.title)
         val subTitle: TextView = view.findViewById(R.id.artist)
         val trackCount: TextView? = view.findViewById(R.id.track_count)
@@ -429,9 +427,6 @@ abstract class BaseAdapter<T : Any>(
         holder.itemView.setOnClickListener(null)
         holder.itemView.setOnLongClickListener(null)
         holder.moreButton?.setOnClickListener(null)
-        (holder.nowPlaying.drawable as? NowPlayingDrawable?)?.level2Done = null
-        holder.nowPlaying.setImageDrawable(null)
-        holder.nowPlaying.visibility = View.GONE
         holder.songCover.dispose()
         super.onViewRecycled(holder)
     }

@@ -34,9 +34,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.akanework.gramophone.R
 import org.akanework.gramophone.logic.getBooleanStrict
@@ -47,7 +45,6 @@ import org.akanework.gramophone.logic.setMediaItemsSeamlessly
 import org.akanework.gramophone.logic.ui.MyRecyclerView
 import org.akanework.gramophone.ui.MediaControllerViewModel
 import org.akanework.gramophone.ui.SongPickerActivity
-import org.akanework.gramophone.ui.components.NowPlayingDrawable
 import org.akanework.gramophone.ui.fragments.ArtistSubFragment
 import org.akanework.gramophone.ui.fragments.DetailDialogFragment
 import org.akanework.gramophone.ui.fragments.GeneralSubFragment
@@ -65,7 +62,6 @@ import java.util.GregorianCalendar
  */
 class SongAdapter(
     val fragment: Fragment?,
-    val queueTitle: Flow<String>?,
     songList: Flow<List<MediaItem>?> = (fragment?.requireContext() ?: fallbackContext!!)
         .gramophoneApplication.reader.songListFlow,
     helper: Sorter.NaturalOrderHelper<MediaItem>? = null,
@@ -124,19 +120,6 @@ class SongAdapter(
                 }
             }
         }
-    private var currentIsPlaying: Boolean? = null
-        set(value) {
-            if (field != value) {
-                field = value
-                if (value != null && currentMediaItem != null) {
-                    idToPosMap?.get(currentMediaItem)?.forEach {
-                        it?.let {
-                            notifyItemChanged(it, false)
-                        }
-                    }
-                }
-            }
-        }
 
     init {
         if (fragment != null) {
@@ -147,25 +130,9 @@ class SongAdapter(
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         currentMediaItem = mediaItem?.mediaId
                     }
-
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                        currentIsPlaying =
-                            playWhenReady &&
-                                    mediaControllerViewModel.get()!!.playbackState != Player.STATE_ENDED
-                                    && mediaControllerViewModel.get()!!.playbackState != Player.STATE_IDLE
-                    }
-
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        currentIsPlaying =
-                            mediaControllerViewModel.get()!!.playWhenReady
-                                    && playbackState != Player.STATE_ENDED &&
-                                    mediaControllerViewModel.get()!!.playbackState != Player.STATE_IDLE
-                    }
                 }
             ) {
                 currentMediaItem = it.currentMediaItem?.mediaId
-                currentIsPlaying =
-                    it.playWhenReady && it.playbackState != Player.STATE_ENDED && it.playbackState != Player.STATE_IDLE
             }
         }
     }
@@ -220,7 +187,6 @@ class SongAdapter(
             return
         }
         val mediaController = mainActivity.getPlayer()
-        val title = runBlocking { queueTitle!!.first() }
         mediaController?.apply {
             val songList = getSongList()
             // If the currently playing song is also the clicked song, then we continue playing the
@@ -228,7 +194,7 @@ class SongAdapter(
             // UX of Chinese players that open full player when clicking song, and we don't want
             // this UX to break if list is different for some reason.
             val currentItem = currentMediaItem
-            setMediaItemsSeamlessly(songList, position, title)
+            setMediaItemsSeamlessly(songList, position)
             prepare()
             play()
             if (currentItem?.mediaId == songList[position].mediaId && fragment !is SearchFragment) {
@@ -242,23 +208,6 @@ class SongAdapter(
 
         popupMenu.setOnMenuItemClickListener { it1 ->
             when (it1.itemId) {
-                R.id.play_next -> {
-                    val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItem(
-                        mediaController.currentMediaItemIndex + 1,
-                        item,
-                    )
-                    true
-                }
-
-                R.id.add_to_queue -> {
-                    val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItem(
-                        item,
-                    )
-                    true
-                }
-
                 R.id.album -> {
                     mainActivity.startFragment(GeneralSubFragment()) {
                         putString("Id", item.mediaMetadata.albumId?.toString())
@@ -348,28 +297,15 @@ class SongAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty()) {
-            if (payloads.none { it is Boolean && it }) {
-                holder.nowPlaying.drawable?.level = if (currentIsPlaying == true) 1 else 0
-                return
-            }
-            if (currentMediaItem == null || getSongList()[position].mediaId != currentMediaItem) {
-                (holder.nowPlaying.drawable as? NowPlayingDrawable?)?.level2Done = Runnable {
-                    holder.nowPlaying.visibility = View.GONE
-                    holder.nowPlaying.setImageDrawable(null)
-                }
-                holder.nowPlaying.drawable?.level = 2
-                return
-            }
-        } else {
+        if (payloads.isEmpty()) {
             super.onBindViewHolder(holder, position, payloads)
-            if (currentMediaItem == null || getSongList()[position].mediaId != currentMediaItem)
-                return
         }
-        holder.nowPlaying.setImageDrawable(
-            NowPlayingDrawable(context)
-                .also { it.level = if (currentIsPlaying == true) 1 else 0 })
-        holder.nowPlaying.visibility = View.VISIBLE
+        // Gramophone+: the current song gets a grey row, whether playing or paused.
+        if (currentMediaItem != null && getSongList()[position].mediaId == currentMediaItem) {
+            holder.itemView.setBackgroundResource(R.color.fork_now_playing_row)
+        } else {
+            holder.itemView.background = null
+        }
     }
 
     object MediaItemHelper : Sorter.Helper<MediaItem>(

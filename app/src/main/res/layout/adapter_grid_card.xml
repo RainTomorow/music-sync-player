@@ -42,7 +42,7 @@
         android:layout_marginVertical="@dimen/grid_card_margin_label"
         android:orientation="vertical"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toStartOf="@id/now_playing"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="@id/cover_frame"
         app:layout_constraintTop_toBottomOf="@id/cover_frame"
         tools:ignore="RtlSymmetry">
@@ -84,17 +84,5 @@
             tools:text="Example Track count" />
 
     </LinearLayout>
-
-    <ImageView
-        android:id="@+id/now_playing"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:contentDescription="@string/now_playing"
-        android:padding="12dp"
-        android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="@id/linearLayout"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="@id/linearLayout"
-        app:tint="?attr/colorOnSurface" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

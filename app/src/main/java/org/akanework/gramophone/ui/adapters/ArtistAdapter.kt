@@ -85,29 +85,11 @@ class ArtistAdapter(
     override fun onMenu(item: Artist, popupMenu: PopupMenu) {
         popupMenu.inflate(R.menu.more_menu)
         popupMenu.menu.iterator().forEach {
-            it.isVisible = it.itemId == R.id.play_next || it.itemId == R.id.add_to_queue
-                    || it.itemId == R.id.delete
+            it.isVisible = it.itemId == R.id.delete
         }
 
         popupMenu.setOnMenuItemClickListener { it1 ->
             when (it1.itemId) {
-                R.id.play_next -> {
-                    val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItems(
-                        mediaController.currentMediaItemIndex + 1,
-                        item.songList,
-                    )
-                    true
-                }
-
-                R.id.add_to_queue -> {
-                    val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItems(
-                        item.songList,
-                    )
-                    true
-                }
-
                 R.id.delete -> {
                     CoroutineScope(Dispatchers.Default).launch {
                         val res = ItemManipulator.deleteSongs(

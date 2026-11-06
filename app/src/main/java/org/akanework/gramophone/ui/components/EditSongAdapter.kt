@@ -155,7 +155,6 @@ abstract class EditSongAdapter(
         val songName: TextView = view.findViewById(R.id.title)
         val songArtist: TextView = view.findViewById(R.id.artist)
         val songCover: ImageView = view.findViewById(R.id.cover)
-        val nowPlaying: ImageView = view.findViewById(R.id.now_playing)
         val closeButton: MaterialButton = view.findViewById(R.id.more)
         val dragHandle = ImageView(view.context)
 

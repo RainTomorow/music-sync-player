@@ -10,4 +10,6 @@
     <item name="playlists" type="id" />
     <item name="fade_out_animation" type="id" />
     <item name="fade_in_animation" type="id" />
+    <item name="playlist" type="id" />
+    <item name="play_next" type="id" />
 </resources>

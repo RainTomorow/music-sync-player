@@ -31,7 +31,6 @@ class SongPickerActivity : PickerActivity<MediaItem>() {
     override fun makeAdapter() =
         SongAdapter(
             null,
-            null,
             rawOrderExposed = Sorter.Type.ByTitleAscending,
             isSubFragment = R.id.songs,
             fallbackContext = this

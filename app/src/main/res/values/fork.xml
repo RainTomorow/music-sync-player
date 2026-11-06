@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="fork_now_playing_row">#E0E0E0</color>
     <string name="fork_app_name" translatable="false">Gramophone+</string>
     <string name="fork_edit_tags">Edit tags</string>
     <string name="fork_auto_tag">Auto-tag library</string>

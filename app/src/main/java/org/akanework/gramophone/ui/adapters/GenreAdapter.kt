@@ -37,7 +37,8 @@ class GenreAdapter(
     naturalOrderHelper = null,
     initialSortType = Sorter.Type.ByTitleAscending,
     pluralStr = R.plurals.items,
-    defaultLayoutType = LayoutType.LIST
+    defaultLayoutType = LayoutType.LIST,
+    hasMenu = false
 ) {
 
     init {
@@ -57,42 +58,7 @@ class GenreAdapter(
         }
     }
 
-    override fun onMenu(item: Genre, popupMenu: PopupMenu) {
-        popupMenu.inflate(R.menu.more_menu_less)
-
-        popupMenu.setOnMenuItemClickListener { it1 ->
-            when (it1.itemId) {
-                R.id.play_next -> {
-                    val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItems(
-                        mediaController.currentMediaItemIndex + 1,
-                        item.songList,
-                    )
-                    true
-                }
-
-                R.id.add_to_queue -> {
-                    val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItems(
-                        item.songList,
-                    )
-                    true
-                }
-
-                /*
-				R.id.share -> {
-					val builder = ShareCompat.IntentBuilder(mainActivity)
-					val mimeTypes = mutableSetOf<String>()
-					builder.addStream(viewModel.fileUriList.value?.get(songList[holder.bindingAdapterPosition].mediaId.toLong())!!)
-					mimeTypes.add(viewModel.mimeTypeList.value?.get(songList[holder.bindingAdapterPosition].mediaId.toLong())!!)
-					builder.setType(mimeTypes.singleOrNull() ?: "audio/*").startChooser()
-				 } */
-				 */
-                else -> false
-            }
-
-        }
-    }
+    override fun onMenu(item: Genre, popupMenu: PopupMenu) {}
 
     object StoreGenreHelper : StoreItemHelper<Genre>()
 }

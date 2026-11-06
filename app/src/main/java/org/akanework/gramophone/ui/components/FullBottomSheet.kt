@@ -170,7 +170,6 @@ class FullBottomSheet
     private val bottomSheetFullSlideUpButton: MaterialButton
     private val bottomSheetShuffleButton: MaterialButton
     private val bottomSheetLoopButton: MaterialButton
-    private val bottomSheetPlaylistButton: MaterialButton
     private val bottomSheetTimerButton: MaterialButton
     private val bottomSheetPlaybackSpeedButton: MaterialButton
     val bottomSheetLyricButton: MaterialButton
@@ -180,7 +179,6 @@ class FullBottomSheet
     val bottomSheetFullLyricView: LyricsView
     var lyricsShown = false
         private set
-    private var pqs: PlaylistQueueSheet? = null
 
     init {
         inflate(context, R.layout.full_player, this)
@@ -199,7 +197,6 @@ class FullBottomSheet
         bottomSheetLoopButton = findViewById(R.id.sheet_loop)
         bottomSheetTimerButton = findViewById(R.id.timer)
         bottomSheetPlaybackSpeedButton = findViewById(R.id.playback_speed)
-        bottomSheetPlaylistButton = findViewById(R.id.playlist)
         bottomSheetLyricButton = findViewById(R.id.lyrics)
         bottomSheetFullQualityDetails = findViewById(R.id.quality_details)
         lyricsPanel = findViewById(R.id.lyrics_panel)
@@ -385,11 +382,6 @@ class FullBottomSheet
                 showPlaybackSpeedDialog()
         }
 
-        bottomSheetPlaylistButton.setOnClickListener {
-            ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
-            if (instance != null)
-                pqs = PlaylistQueueSheet(context, activity).also { it.show() }
-        }
         bottomSheetFullControllerButton.setOnClickListener {
             ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
             instance?.playOrPause()
@@ -719,7 +711,6 @@ class FullBottomSheet
     }
 
     fun onStop() {
-        pqs?.dismiss()
         runnableRunning = false
     }
 

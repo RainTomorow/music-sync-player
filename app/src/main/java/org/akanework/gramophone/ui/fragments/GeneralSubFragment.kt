@@ -166,7 +166,6 @@ class GeneralSubFragment : BaseFragment(true) {
         val songAdapter =
             SongAdapter(
                 this,
-                sharedTitle,
                 itemList,
                 rawOrderExposed = rawOrderExposed,
                 isSubFragment = itemType

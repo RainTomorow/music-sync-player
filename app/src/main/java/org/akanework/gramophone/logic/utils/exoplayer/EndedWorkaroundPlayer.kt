@@ -31,12 +31,7 @@ import android.content.SharedPreferences
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.akanework.gramophone.BuildConfig
-import org.akanework.gramophone.R
-import org.akanework.gramophone.logic.MultiQueueObject
-import org.akanework.gramophone.logic.QueueBoard
-import org.akanework.gramophone.logic.parseQueueTitle
 import org.akanework.gramophone.logic.utils.CircularShuffleOrder
-import org.akanework.gramophone.logic.utils.Flags
 import org.akanework.gramophone.logic.utils.SemanticLyrics
 import org.json.JSONObject
 import org.akanework.gramophone.logic.getBooleanStrict
@@ -55,7 +50,6 @@ class EndedWorkaroundPlayer(
     private val prefs: SharedPreferences,
     exoPlayer: ExoPlayer,
     private val getLyric: () -> SemanticLyrics?,
-    val queueBoard: QueueBoard,
 ) : ForwardingSimpleBasePlayer(exoPlayer),
     Player.Listener {
 
@@ -74,10 +68,6 @@ class EndedWorkaroundPlayer(
         get() = player as ExoPlayer
 
     var nextShuffleOrder: CircularShuffleOrder.Persistent? = null
-    var currentQueueId: Long? = null
-    var currentTitle: String? = null
-    var currentIsPinned = false
-    var currentIsOriginal = false
     private var isEnded = false
         set(value) {
             if (BuildConfig.DEBUG) {
@@ -175,31 +165,18 @@ class EndedWorkaroundPlayer(
 
 
     /**
-     * =================
-     * Multiqueue Support
-     * =================
-     */
-
-
-    /**
-     * Multiqueue aware variant of [Player.setMediaItems]
-     *
-     * This function can be used to in place of [Player.setMediaItems]
+     * Variant of [Player.setMediaItems] that also restores the rest of the playback state.
      */
     fun setMediaItems(
         mediaItems: List<MediaItem>,
         startIndex: Int,
         startPositionMs: Long,
-        title: String,
-        pinned: Boolean,
-        original: Boolean,
         ended: Boolean,
         repeatMode: Int?,
         shuffleModeEnabled: Boolean?,
         newShuffleOrder: CircularShuffleOrder.Persistent?,
         playbackParameters: PlaybackParameters?,
     ) {
-        cloneQueue(generateQueueId(), title, pinned, original)
         if (nextShuffleOrder != null)
             throw IllegalStateException("shuffleFactory was found orphaned")
         if (repeatMode != null) super.handleSetRepeatMode(repeatMode)
@@ -221,9 +198,6 @@ class EndedWorkaroundPlayer(
         mediaItems: List<MediaItem>,
         startIndex: Int,
         startPositionMs: Long?,
-        title: String,
-        pinned: Boolean,
-        original: Boolean,
         ended: Boolean,
         repeatMode: Int?,
         shuffleModeEnabled: Boolean?,
@@ -238,7 +212,6 @@ class EndedWorkaroundPlayer(
             val index = currentMediaItemIndex
             val count = mediaItemCount
             val isLast = count - index == 1
-            cloneQueue(generateQueueId(), title, pinned, original)
             val savedShuffleOrder = if (count == mediaItems.size) (exoPlayer.shuffleOrder as
                     CircularShuffleOrder).lastSeed?.let { CircularShuffleOrder.Persistent(it) } else null
             if (repeatMode != null) super.handleSetRepeatMode(repeatMode)
@@ -278,82 +251,10 @@ class EndedWorkaroundPlayer(
             }
         } else {
             setMediaItems(
-                mediaItems, startIndex, startPositionMs?: C.TIME_UNSET, title, pinned,
-                original, ended, repeatMode, shuffleModeEnabled, newShuffleOrder,
-                playbackParameters
+                mediaItems, startIndex, startPositionMs ?: C.TIME_UNSET, ended, repeatMode,
+                shuffleModeEnabled, newShuffleOrder, playbackParameters
             )
         }
-    }
-
-    /**
-     * Saves the active queue to QueueBoard, and updates the next queue's metadata in [EndedWorkaroundPlayer].
-     *
-     * Saving queues will be refused when either: Queue is empty, or the next queue is the same active queue.
-     */
-    fun cloneQueue(nextQueueId: Long, nextTitle: String, nextIsPinned: Boolean, nextIsOriginal: Boolean) {
-        if (nextTitle == currentTitle && (currentIsOriginal && nextIsOriginal)) return // active queue update, not for queueboard
-        if (currentQueueId == null && !exoPlayer.currentTimeline.isEmpty)
-            throw IllegalStateException("have media items but current title is null, logic bug")
-        else if (currentQueueId != null && Flags.MQ_PREVIEW) {
-            queueBoard.addQueue(
-                currentQueueId!!,
-                currentTitle!!,
-                ArrayList<MediaItem>(exoPlayer.mediaItemCount).apply {
-                    for (i in 0..<exoPlayer.mediaItemCount) {
-                        add(exoPlayer.getMediaItemAt(i))
-                    }
-                },
-                exoPlayer.currentMediaItemIndex,
-                exoPlayer.currentPosition,
-                currentIsPinned,
-                currentIsOriginal,
-                repeatMode,
-                if (shuffleModeEnabled) {
-                    CircularShuffleOrder.Persistent(
-                        exoPlayer.shuffleOrder as CircularShuffleOrder
-                    )
-                } else {
-                    null
-                },
-                exoPlayer.playbackState == STATE_ENDED,
-            )
-        }
-        currentQueueId = nextQueueId
-        currentTitle = nextTitle
-        currentIsPinned = nextIsPinned
-        currentIsOriginal = nextIsOriginal
-    }
-
-    override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> {
-        currentIsOriginal = false
-        return super.handleAddMediaItems(index, mediaItems)
-    }
-
-    override fun handleMoveMediaItems(
-        fromIndex: Int,
-        toIndex: Int,
-        newIndex: Int
-    ): ListenableFuture<*> {
-        currentIsOriginal = false
-        return super.handleMoveMediaItems(fromIndex, toIndex, newIndex)
-    }
-
-    override fun handleReplaceMediaItems(
-        fromIndex: Int,
-        toIndex: Int,
-        mediaItems: List<MediaItem>
-    ): ListenableFuture<*> {
-        currentIsOriginal = false
-        return super.handleReplaceMediaItems(fromIndex, toIndex, mediaItems)
-    }
-
-    override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> {
-        currentIsOriginal = false
-        if (fromIndex == 0 && toIndex >= mediaItemCount) { // clearMediaItems() -> delete queue
-            currentTitle = null
-            currentQueueId = null
-        }
-        return super.handleRemoveMediaItems(fromIndex, toIndex)
     }
 
     override fun handleSetMediaItems(
@@ -361,17 +262,8 @@ class EndedWorkaroundPlayer(
         startIndex: Int,
         startPositionMs: Long
     ): ListenableFuture<*> {
-        val idWithTitle = parseQueueTitle(mediaItems.first())
-        val title = idWithTitle.second
-        val list = if (title != null) mediaItems.toMutableList().apply {
-            this[0] = this[0].buildUpon()
-                .setMediaId(idWithTitle.first)
-                .build()
-        } else mediaItems
-        val qt = title ?: context.getString(R.string.unknown_playlist)
         setMediaItems(
-            list, startIndex, startPositionMs, qt, false,
-            true, false, null, null,
+            mediaItems, startIndex, startPositionMs, false, null, null,
             null, null
         )
         return Futures.immediateVoidFuture()
@@ -388,49 +280,5 @@ class EndedWorkaroundPlayer(
             return Futures.immediateVoidFuture()
         }
         return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
-    }
-
-
-
-    /**
-     * =================
-     * Helpers
-     * =================
-     */
-
-    /**
-     * Get the next available queue ID
-     */
-    fun generateQueueId(): Long {
-        return (queueBoard.masterQueues.map { it.id } + (currentQueueId ?: 0)).max() + 1
-    }
-
-    /**
-     * Retrieve a snapshot of the active queue in the player.
-     */
-    fun getActiveQueue(): MultiQueueObject {
-        return MultiQueueObject(
-            id = currentQueueId?: -1, // TODO: fix crash but should return nullable MultiQueueObject
-            index = 0,
-            title = currentTitle ?: context.getString(R.string.unknown_playlist),
-            expiry = if (currentIsPinned) null else 0L,
-            queue = ArrayList<MediaItem>(exoPlayer.mediaItemCount).apply {
-                for (i in 0..<exoPlayer.mediaItemCount) {
-                    add(exoPlayer.getMediaItemAt(i))
-                }
-            },
-            startIndex = exoPlayer.currentMediaItemIndex,
-            startPositionMs = exoPlayer.currentPosition,
-            repeatMode = exoPlayer.repeatMode,
-            shuffleOrder = if (exoPlayer.shuffleModeEnabled) {
-                CircularShuffleOrder.Persistent(
-                    exoPlayer.shuffleOrder as CircularShuffleOrder
-                )
-            } else {
-                null
-            },
-            ended = playbackState == STATE_ENDED,
-            isOriginal = currentIsOriginal,
-        )
     }
 }

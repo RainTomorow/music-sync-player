@@ -130,27 +130,11 @@ class PlaylistAdapter(
         val canRename = item.title != null
         val canDelete = item.id != null
         popupMenu.menu.iterator().forEach {
-            it.isVisible = it.itemId == R.id.play_next || it.itemId == R.id.add_to_queue
-                    || (canRename && it.itemId == R.id.rename)
+            it.isVisible = (canRename && it.itemId == R.id.rename)
                     || (canDelete && it.itemId == R.id.delete)
         }
         popupMenu.setOnMenuItemClickListener { it1 ->
             when (it1.itemId) {
-                R.id.play_next -> {
-                    val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItems(
-                        mediaController.currentMediaItemIndex + 1,
-                        item.songList,
-                    )
-                }
-
-                R.id.add_to_queue -> {
-                    val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItems(
-                        item.songList,
-                    )
-                }
-
                 R.id.delete -> {
                     if (item.id == null) {
                         Toast.makeText(

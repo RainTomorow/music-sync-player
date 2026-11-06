@@ -162,7 +162,7 @@ class LastPlayedManager(
     }
 
     class RestoredPlaylist(
-        val items: MediaItemsWithStartPosition, val title: String,
+        val items: MediaItemsWithStartPosition,
         val seed: CircularShuffleOrder.Persistent?, val isEnded: Boolean, val repeatMode: Int,
         val shuffle: Boolean, val playbackParameters: PlaybackParameters
     )
@@ -324,8 +324,7 @@ class LastPlayedManager(
                 if (seed.data != null && seed.data.size != data.mediaItems.size)
                     throw IllegalStateException("Bad shuffle order size ${seed.data.size} for" +
                             " ${data.mediaItems.size} items")
-                callback(RestoredPlaylist(data, "LastPlayedManager" /* TODO(MQ) */,
-                    seed, ended, repeatMode, shuffleModeEnabled, playbackParameters))
+                callback(RestoredPlaylist(data, seed, ended, repeatMode, shuffleModeEnabled, playbackParameters))
                 return@withContext
             } catch (e: Exception) {
                 try {

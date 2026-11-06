@@ -39,7 +39,4 @@ object Flags {
     // offloadable and RG is turned on while user tries to turn on offload (and other way around).
     const val OFFLOAD = false
 
-    // Multiple queues
-    const val MQ_PREVIEW = false
-    const val MQ_ALWAYS_SHOW_QUEUE_ID = false
 }

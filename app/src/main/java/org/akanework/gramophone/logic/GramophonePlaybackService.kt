@@ -137,11 +137,6 @@ import org.akanework.gramophone.logic.utils.exoplayer.GramophoneMediaSourceFacto
 import org.akanework.gramophone.logic.utils.exoplayer.GramophoneRenderFactory
 import org.akanework.gramophone.ui.AudioPreviewActivity
 import org.akanework.gramophone.ui.MainActivity
-import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_ALL
-import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_CLEAR
-import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_ITEM
-import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_LIST
-import org.akanework.gramophone.ui.fragments.compose.MqState.Companion.CLIENT_QB_REFRESH_QUEUES
 import uk.akane.libphonograph.items.albumId
 import java.util.concurrent.Executor
 import kotlin.collections.emptyList
@@ -174,16 +169,11 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         const val SERVICE_SET_MEDIA_ITEMS_SEAMLESSLY = "set_media_items_seamlessly"
         const val SERVICE_SET_MEDIA_ITEMS_ATOMIC = "set_media_items_atomic"
 
-        const val SERVICE_QB_GET_INACTIVE_LIST = "qb_get_inactive_list"
-        const val SERVICE_QB_LOAD_QUEUE = "qb_load"
-        const val SERVICE_QB_GET_QUEUE_FOR_UI = "qb_get_queue_for_ui"
-        const val SERVICE_QB_DEL = "qb_delete"
-        const val SERVICE_QB_REORDER = "qb_reorder"
-        const val SERVICE_QB_PIN_QUEUE = "qb_pin_queue"
-        const val SERVICE_QB_UNPIN_QUEUE = "qb_unpin_queue"
-        const val SERVICE_QB_RENAME_QUEUE = "qb_rename"
-
-        const val SERVICE_QB_AGE = "qb_age"
+        // Nothing is playing and the app is not on screen: how long the notification stays...
+        private const val IDLE_STOP_MS = 5 * 60 * 1000L
+        // ...and how long when the foreground service already timed out while the app was open.
+        // Not 0: a rotation or a quick app switch also disconnects the app for a moment.
+        private const val IDLE_STOP_BACKGROUND_MS = 30 * 1000L
 
         var instanceForWidgetAndLyricsOnly: GramophonePlaybackService? = null
     }
@@ -198,7 +188,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
     private lateinit var libraryTreeLoader: LibraryTreeLoader
 
     private var controller: MediaBrowser? = null
-    lateinit var qb: QueueBoard
     var lyrics: SemanticLyrics? = null
         private set
     private var lyricsFromFile = false
@@ -269,6 +258,36 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             )
         }
 
+    private val stopWhenIdle = Runnable {
+        if (isIdleWithoutUi()) pauseAllPlayersAndStopSelf()
+    }
+
+    /**
+     * Gramophone+: nothing is playing and no [MainActivity] is connected. Left alone, the service
+     * would drop out of the foreground and keep its notification, which then outlives the process
+     * if Android kills it (a killed foreground service takes its notification with it, a background
+     * one does not). So close properly instead; the app restores the song on next launch.
+     */
+    private fun isIdleWithoutUi(): Boolean {
+        val session = mediaSession ?: return false
+        val player = controller ?: return false
+        val busy = player.playWhenReady && (player.playbackState == Player.STATE_READY
+                || player.playbackState == Player.STATE_BUFFERING)
+        return !busy && session.connectedControllers.none {
+            it.connectionHints.getBoolean("PrepareWhenReady", false)
+        }
+    }
+
+    private fun updateIdleStop() {
+        handler.removeCallbacks(stopWhenIdle)
+        if (isIdleWithoutUi()) {
+            handler.postDelayed(
+                stopWhenIdle,
+                if (isPlaybackOngoing()) IDLE_STOP_MS else IDLE_STOP_BACKGROUND_MS
+            )
+        }
+    }
+
     private val seekReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val to =
@@ -304,15 +323,16 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         handler = Handler(Looper.getMainLooper())
         mainExecutor = ContextCompat.getMainExecutor(this)
         nm = NotificationManagerCompat.from(this)
+        // Left over if the process died without onDestroy(); this new session can't update it.
+        nm.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
         prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-        qb = QueueBoard(this)
         setListener(this)
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply {
                 setSmallIcon(R.drawable.ic_gramophone_monochrome)
             }
         )
-        setForegroundServiceTimeoutMs(120000)
+        setForegroundServiceTimeoutMs(IDLE_STOP_MS)
         setShowNotificationForEmptyPlayer(SHOW_NOTIFICATION_FOR_EMPTY_PLAYER_AFTER_STOP_OR_ERROR)
         nm.createNotificationChannel(
             NotificationChannelCompat.Builder(
@@ -423,7 +443,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                 .setPlaybackLooper(internalPlaybackThread.looper)
                 .build(),
             { lyrics },
-            queueBoard = qb,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             // A USB DAC plugged in mid-song only gets its bit-perfect mixer with a new AudioTrack.
@@ -548,7 +567,8 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     )
                 )
-                .setSystemUiPlaybackResumptionOptIn(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                // On: the system keeps a "resume" media card around after the app is closed.
+                .setSystemUiPlaybackResumptionOptIn(false)
                 // Workaround for AA bug where content cannot be scrolled (androidx/media#2192)
                 .setPeriodicPositionUpdateEnabled(false)
                 .build()
@@ -597,9 +617,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                                     list,
                                     items.items.startIndex,
                                     items.items.startPositionMs,
-                                    items.title,
-                                    false, /* TODO(MQ) */
-                                    true, /* TODO(MQ) */
                                     items.isEnded,
                                     items.repeatMode,
                                     items.shuffle,
@@ -611,9 +628,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                                     list,
                                     C.INDEX_UNSET,
                                     C.TIME_UNSET,
-                                    items.title,
-                                    false, /* TODO(MQ) */
-                                    true, /* TODO(MQ) */
                                     items.isEnded,
                                     items.repeatMode,
                                     items.shuffle,
@@ -636,6 +650,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                     lastPlaylistLoaded.complete(Unit)
             }
         }
+        updateIdleStop()
         Log.i(TAG, "-onCreate()")
     }
 
@@ -668,6 +683,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         scope.cancel()
         endedWorkaroundPlayer!!.stop()
         handler.removeCallbacks(timer)
+        handler.removeCallbacks(stopWhenIdle)
         mediaSession!!.setOptOutOfMediaButtonPlaybackResumption(controller!!.currentTimeline.isEmpty)
         proxy?.let {
             it.adapter.closeProfileProxy(BluetoothProfile.A2DP, it.a2dp)
@@ -680,6 +696,14 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         broadcastAudioSessionClose()
         internalPlaybackThread.quitSafely()
         super.onDestroy()
+        // A notification update still in flight (cover load, foreground check) can land after the
+        // session is gone, with nothing left to remove it.
+        nm.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+        handler.postDelayed({
+            if (instanceForWidgetAndLyricsOnly == null) {
+                nm.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+            }
+        }, 1000)
         Log.i(TAG, "-onDestroy()")
     }
 
@@ -719,15 +743,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         availableSessionCommands.add(SessionCommand(SERVICE_GET_AUDIO_FORMAT, Bundle.EMPTY))
         availableSessionCommands.add(SessionCommand(SERVICE_SET_MEDIA_ITEMS_SEAMLESSLY, Bundle.EMPTY))
         availableSessionCommands.add(SessionCommand(SERVICE_SET_MEDIA_ITEMS_ATOMIC, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_GET_INACTIVE_LIST, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_GET_QUEUE_FOR_UI, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_LOAD_QUEUE, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_DEL, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_REORDER, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_PIN_QUEUE, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_UNPIN_QUEUE, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_RENAME_QUEUE, Bundle.EMPTY))
-        availableSessionCommands.add(SessionCommand(SERVICE_QB_AGE, Bundle.EMPTY))
         return builder.setAvailableSessionCommands(availableSessionCommands.build()).build()
     }
 
@@ -743,10 +758,12 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             SessionCommand(SERVICE_GET_AUDIO_FORMAT, Bundle.EMPTY),
             Bundle.EMPTY
         )
+        updateIdleStop()
     }
 
     override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
         Log.i(TAG, "onDisconnected(): $controller")
+        handler.post { updateIdleStop() }
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
@@ -882,14 +899,13 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             val songList = MediaItemList.getList(
                 customCommand.customExtras.getBinder("items")!!)
             val position = customCommand.customExtras.getInt("position")
-            val title = customCommand.customExtras.getString("title")!!
             val seamless = customCommand.customAction == SERVICE_SET_MEDIA_ITEMS_SEAMLESSLY
             val itemsFuture = Futures.transform(
                 onAddMediaItems(session, controller, songList),
                 { songList ->
                     if (seamless) {
                         endedWorkaroundPlayer!!.setMediaItemsSeamlessly(songList,
-                            position, null, title, pinned = false, original = true,
+                            position, null,
                             repeatMode = null, shuffleModeEnabled = null, newShuffleOrder = null,
                             playbackParameters = null, ended = false,
                              )
@@ -899,7 +915,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                         val repeatMode = if (customCommand.customExtras.containsKey("repeatMode"))
                             customCommand.customExtras.getInt("repeatMode") else null
                         endedWorkaroundPlayer!!.setMediaItems(songList, startIndex = position,
-                            startPositionMs = C.TIME_UNSET, title, pinned = false, original = true,
+                            startPositionMs = C.TIME_UNSET,
                             newShuffleOrder = null, ended = false, repeatMode = repeatMode,
                             shuffleModeEnabled = shuffleModeEnabled, playbackParameters = null)
                     }
@@ -911,25 +927,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             session.addToCommandQueueThenFlush(controller) { Futures.transform(itemsFuture,
                 { null }, MoreExecutors.directExecutor()) }
             return itemsFuture
-        }
-
-        fun buildMqCustomCommand(action: String, queueId: Long?): SessionCommand {
-            return SessionCommand(action, Bundle.EMPTY).apply {
-                val plr = endedWorkaroundPlayer!!
-                queueId?.let {
-                    customExtras.putLong("queueId", it)
-                }
-                if (action != CLIENT_QB_REFRESH_CLEAR) {
-                    customExtras.putBinder(
-                        "activeQueue",
-                        MultiQueueList(listOf(plr.getActiveQueue()))
-                    )
-                    customExtras.putBinder(
-                        "inactiveQueues",
-                        MultiQueueList(qb.getInactiveQueues().map { it.copy(queue = ArrayList()) })
-                    )
-                }
-            }
         }
 
         return Futures.immediateFuture(
@@ -1015,182 +1012,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                     }
                 }
 
-                SERVICE_QB_GET_INACTIVE_LIST -> {
-                    SessionResult(SessionResult.RESULT_SUCCESS).also { res ->
-                        val queueList: List<MultiQueueObject> = qb.getInactiveQueues().map { it.copy(queue = ArrayList()) }
-                        val binder = MultiQueueList(queueList)
-                        res.extras.putBinder("allQueues", binder)
-                    }
-                }
-
-                SERVICE_QB_GET_QUEUE_FOR_UI -> {
-                    try {
-                        val queueId = customCommand.customExtras.getLong("queueId")
-                        val queue: MultiQueueObject = if (queueId != -1L) {
-                            qb.getInactiveQueue(queueId)
-                        } else {
-                            endedWorkaroundPlayer!!.getActiveQueue()
-                        }!!
-                        SessionResult(SessionResult.RESULT_SUCCESS).also { res ->
-                            val binder = MultiQueueList(listOf(queue))
-                            res.extras.putBinder("allQueues", binder)
-                        }
-                    } catch (e: IllegalStateException) {
-                        SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE)
-                    }
-                }
-
-                SERVICE_QB_LOAD_QUEUE -> {
-                    val queueId = customCommand.customExtras.getLong("queueId")
-                    val startIndex = customCommand.customExtras.getInt("startIndex")
-
-                    val index = qb.masterQueues.indexOfFirst { it.id == queueId }
-
-                    if (index != -1) {
-                        qb.commitQueue(index, startIndex)
-
-                        for (controller in mediaSession!!.connectedControllers) {
-                            val customCommand = buildMqCustomCommand(CLIENT_QB_REFRESH_ALL, null)
-                            mediaSession!!.sendCustomCommand(
-                                controller,
-                                customCommand,
-                                Bundle.EMPTY
-                            )
-                        }
-                        SessionResult(SessionResult.RESULT_SUCCESS)
-                    } else {
-                        SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE)
-                    }
-                }
-
-                SERVICE_QB_PIN_QUEUE -> {
-                    val plr = endedWorkaroundPlayer!!
-                    val queueId = customCommand.customExtras.getLong("queueId")
-                    val status = if (queueId == plr.currentQueueId) {
-                        plr.currentIsPinned = true
-                        true
-                    } else {
-                        val index = qb.masterQueues.indexOfFirst { it.id == queueId }
-                        if (index == -1) {
-                            false
-                        } else {
-                            qb.pinQueue(index)
-                        }
-                    }
-                    if (status) {
-                        for (controller in mediaSession!!.connectedControllers) {
-                            val customCommand = buildMqCustomCommand(CLIENT_QB_REFRESH_ITEM, queueId)
-                            mediaSession!!.sendCustomCommand(controller, customCommand, Bundle.EMPTY)
-                        }
-                    }
-                    SessionResult(SessionResult.RESULT_SUCCESS)
-                }
-
-                SERVICE_QB_UNPIN_QUEUE -> {
-                    val plr = endedWorkaroundPlayer!!
-                    val queueId = customCommand.customExtras.getLong("queueId")
-                    val status = if (queueId == plr.currentQueueId) {
-                        endedWorkaroundPlayer!!.currentIsPinned = false
-                        true
-                    } else {
-                        val index = qb.masterQueues.indexOfFirst { it.id == queueId }
-                        if (index == -1) {
-                            false
-                        } else {
-                            qb.unpinQueue(index)
-                        }
-                    }
-                    if (status) {
-                        for (controller in mediaSession!!.connectedControllers) {
-                            val customCommand = buildMqCustomCommand(CLIENT_QB_REFRESH_ITEM, queueId)
-                            mediaSession!!.sendCustomCommand(controller, customCommand, Bundle.EMPTY)
-                        }
-                    }
-                    SessionResult(SessionResult.RESULT_SUCCESS)
-                }
-
-                SERVICE_QB_DEL -> {
-                    val plr = endedWorkaroundPlayer!!
-                    val queueId = customCommand.customExtras.getLong("queueId")
-                    var refreshLevel = CLIENT_QB_REFRESH_ALL
-
-                    val status: Boolean = if (queueId == plr.currentQueueId) {
-                        // active queue
-                        try {
-                            val nextQueueIndex = qb.getInactiveQueues().size - 1
-                            if (nextQueueIndex < 0) {
-                                plr.clearMediaItems()
-                                refreshLevel = CLIENT_QB_REFRESH_CLEAR
-                                true
-                            } else {
-                                val currentQueueId = plr.currentQueueId
-                                val nextQueue = qb.getInactiveQueue(nextQueueIndex)!!
-                                qb.commitQueue(nextQueueIndex, nextQueue.startIndex)
-                                currentQueueId?.let {
-                                    // TODO: nick plz do delete active queue if this is too cursed
-                                    qb.deleteQueue(currentQueueId)
-                                }
-                                refreshLevel = CLIENT_QB_REFRESH_ALL
-                                true
-                            }
-                        } catch (e: Exception) {
-                            Log.w(TAG, e.message.toString(), e)
-                            false
-                        }
-
-                    } else {
-                        // inactive queues
-                        refreshLevel = CLIENT_QB_REFRESH_QUEUES
-                        val ret = qb.deleteQueue(queueId)
-                        ret
-                    }
-
-                    if (status) {
-                        for (controller in mediaSession!!.connectedControllers) {
-                            val customCommand = buildMqCustomCommand(refreshLevel, null)
-                            mediaSession!!.sendCustomCommand(controller, customCommand, Bundle.EMPTY)
-                        }
-                    }
-                    SessionResult(SessionResult.RESULT_SUCCESS)
-                }
-
-                SERVICE_QB_RENAME_QUEUE -> {
-                    val plr = endedWorkaroundPlayer!!
-                    val queueId = customCommand.customExtras.getLong("queueId")
-                    val title = customCommand.customExtras.getString("title")
-                    val dryRun = customCommand.customExtras.getBoolean("dryRun")
-
-                    val status = if (title.isNullOrBlank()) {
-                        false
-                    } else if (queueId == plr.currentQueueId) {
-                        if (qb.masterQueues.any { it.title == title }) {
-                            false
-                        } else {
-                            if (!dryRun) {
-                                plr.currentTitle = title
-                            }
-                            true
-                        }
-                    } else {
-                        val index = qb.masterQueues.indexOfFirst { it.id == queueId }
-                        qb.renameQueue(index, title, dryRun)
-                    }
-                    if (status) {
-                        for (controller in mediaSession!!.connectedControllers) {
-                            val customCommand = buildMqCustomCommand(CLIENT_QB_REFRESH_ITEM, queueId)
-                            mediaSession!!.sendCustomCommand(controller, customCommand, Bundle.EMPTY)
-                        }
-                    }
-                    SessionResult(SessionResult.RESULT_SUCCESS).also { res ->
-                        res.extras.putBoolean("status", status)
-                    }
-                }
-
-                SERVICE_QB_AGE -> {
-                    qb.age()
-                    SessionResult(SessionResult.RESULT_SUCCESS)
-                }
-
                 else -> {
                     SessionResult(SessionError.ERROR_BAD_VALUE)
                 }
@@ -1201,6 +1022,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         playWhenReady: Boolean,
         reason: @Player.PlayWhenReadyChangeReason Int
     ) {
+        updateIdleStop()
         if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
             this.endedWorkaroundPlayer?.exoPlayer?.pauseAtEndOfMediaItems = false
             mediaSession!!.broadcastCustomCommand(
@@ -1402,6 +1224,7 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
     }
 
     override fun onPlaybackStateChanged(state: Int) {
+        updateIdleStop()
         if (state == Player.STATE_IDLE) {
             var changed = false
             if (afTrackFormat != null) {
@@ -1474,24 +1297,6 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
                     Random.nextLong()
                 )
             )
-            for (controller in mediaSession!!.connectedControllers) {
-                val customCommand = SessionCommand(CLIENT_QB_REFRESH_LIST, Bundle.EMPTY).apply {
-                    val plr = endedWorkaroundPlayer!!
-                    customExtras.putBinder(
-                        "activeQueue",
-                        MultiQueueList(listOf(plr.getActiveQueue()))
-                    )
-                    customExtras.putBinder(
-                        "inactiveQueues",
-                        MultiQueueList(qb.getInactiveQueues().map { it.copy(queue = ArrayList()) })
-                    )
-                }
-                mediaSession!!.sendCustomCommand(
-                    controller,
-                    customCommand,
-                    Bundle.EMPTY
-                )
-            }
         }
 
         lastPlayedManager.save()
