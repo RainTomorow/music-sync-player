@@ -79,6 +79,7 @@ import org.akanework.gramophone.logic.fadInAnimation
 import org.akanework.gramophone.logic.fadOutAnimation
 import org.akanework.gramophone.logic.getAudioFormat
 import org.akanework.gramophone.logic.getBooleanStrict
+import org.akanework.gramophone.plus.CurrentListSheet
 import org.akanework.gramophone.plus.LyricsPanel
 import org.akanework.gramophone.plus.TagEditorActivity
 import org.akanework.gramophone.plus.getLyricsAndSource
@@ -173,15 +174,18 @@ class FullBottomSheet
     private val bottomSheetTimerButton: MaterialButton
     private val bottomSheetPlaybackSpeedButton: MaterialButton
     val bottomSheetLyricButton: MaterialButton
+    private val bottomSheetPlaylistButton: MaterialButton
     private val bottomSheetFullSlider: Slider
     private val bottomSheetFullCoverFrame: MaterialCardView
     private val lyricsPanel: LyricsPanel
     val bottomSheetFullLyricView: LyricsView
     var lyricsShown = false
         private set
+    private var currentListSheet: CurrentListSheet? = null
 
     init {
         inflate(context, R.layout.full_player, this)
+        bottomSheetPlaylistButton = findViewById(R.id.playlist)
         bottomSheetFullCoverFrame = findViewById(R.id.album_cover_frame)
         bottomSheetFullCover = findViewById(R.id.full_sheet_cover)
         bottomSheetFullTitle = findViewById(R.id.full_song_name)
@@ -382,6 +386,11 @@ class FullBottomSheet
                 showPlaybackSpeedDialog()
         }
 
+        bottomSheetPlaylistButton.setOnClickListener {
+            ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
+            if (instance != null)
+                currentListSheet = CurrentListSheet(context, activity).also { it.show() }
+        }
         bottomSheetFullControllerButton.setOnClickListener {
             ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
             instance?.playOrPause()
@@ -711,6 +720,7 @@ class FullBottomSheet
     }
 
     fun onStop() {
+        currentListSheet?.dismiss()
         runnableRunning = false
     }
 
