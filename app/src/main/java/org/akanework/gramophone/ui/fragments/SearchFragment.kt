@@ -49,6 +49,8 @@ import org.akanework.gramophone.ui.adapters.Sorter
 class SearchFragment : BaseFragment(true) {
     // TODO this class leaks InsetSourceControl
     private lateinit var editText: EditText
+    val currentQuery: String
+        get() = editText.text.toString()
 
     override fun onCreateView(
         inflater: LayoutInflater,

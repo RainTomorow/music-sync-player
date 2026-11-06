@@ -37,7 +37,7 @@ import uk.akane.libphonograph.manipulator.ItemManipulator
 import java.util.GregorianCalendar
 
 class AlbumAdapter(
-    fragment: Fragment,
+    val fragment: Fragment,
     liveData: Flow<List<Album>?> = (fragment.requireActivity() as MainActivity).reader.albumListFlow,
     isSubFragment: Int? = null
 ) : BaseAdapter<Album>

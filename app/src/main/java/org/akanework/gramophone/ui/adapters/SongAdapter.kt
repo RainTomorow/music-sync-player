@@ -18,6 +18,7 @@
 package org.akanework.gramophone.ui.adapters
 
 import android.annotation.SuppressLint
+import org.akanework.gramophone.plus.PlaybackSource
 import org.akanework.gramophone.plus.TagEditorActivity
 import android.content.SharedPreferences
 import android.net.Uri
@@ -26,6 +27,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.app.ShareCompat
+import androidx.core.view.doOnLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.media3.common.MediaItem
@@ -89,7 +91,17 @@ class SongAdapter(
     fallbackContext = fallbackContext
 ), SharedPreferences.OnSharedPreferenceChangeListener {
 
+    companion object {
+        /** Fragment argument: scroll to the current song once the list has loaded. */
+        const val ARG_SCROLL_TO_PLAYING = "scrollToPlaying"
+    }
+
+    // These two must stay above lateInit(), which can load a sub fragment's list synchronously.
+    private var idToPosMap: HashMap<String, List<Int?>>? = null
+    var scrollToPlayingPending = fragment?.arguments?.getBoolean(ARG_SCROLL_TO_PLAYING) == true
+
     init {
+        fragment?.arguments?.remove(ARG_SCROLL_TO_PLAYING)
         lateInit()
     }
 
@@ -98,7 +110,6 @@ class SongAdapter(
     fun getActivity() = mainActivity
 
     private var showFileNames = false
-    private var idToPosMap: HashMap<String, List<Int?>>? = null
     private var currentMediaItem: String? = null
         set(value) {
             if (field != value) {
@@ -143,6 +154,7 @@ class SongAdapter(
             prefs.registerOnSharedPreferenceChangeListener(this)
             showFileNames = prefs.getBooleanStrict("show_file_names", true)
         }
+        maybeScrollToPlaying()
     }
 
     override fun onDetachedFromRecyclerView(recyclerView: MyRecyclerView) {
@@ -171,6 +183,14 @@ class SongAdapter(
         list!!.second.forEachIndexed { i, item ->
             idToPosMap!![item.mediaId] = (idToPosMap!![item.mediaId] ?: emptyList()).plus(listOf(i))
         }
+        maybeScrollToPlaying()
+    }
+
+    private fun maybeScrollToPlaying() {
+        val view = recyclerView ?: return
+        if (!scrollToPlayingPending || getSongList().isEmpty()) return
+        scrollToPlayingPending = false
+        view.doOnLayout { view.postOnAnimation { decorAdapter.goToPlayingSong() } }
     }
 
     override fun virtualTitleOf(item: MediaItem): String {
@@ -187,6 +207,7 @@ class SongAdapter(
             return
         }
         val mediaController = mainActivity.getPlayer()
+        PlaybackSource.remember(fragment)
         mediaController?.apply {
             val songList = getSongList()
             // If the currently playing song is also the clicked song, then we continue playing the

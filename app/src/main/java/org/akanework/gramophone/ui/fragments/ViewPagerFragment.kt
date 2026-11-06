@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.akanework.gramophone.R
+import org.akanework.gramophone.plus.PlaybackSource
 import org.akanework.gramophone.plus.AutoTagActivity
 import org.akanework.gramophone.logic.clone
 import org.akanework.gramophone.logic.enableEdgeToEdgePaddingListener
@@ -198,6 +199,7 @@ class ViewPagerFragment : BaseFragment(true) {
 
                 R.id.shuffle -> {
                     ShortcutManagerCompat.reportShortcutUsed(requireContext(), "shuffle_all")
+                    PlaybackSource.rememberTab(requireContext(), R.id.songs)
                     val controller = activity.getPlayer()
                     runBlocking { activity.reader.songListFlow.first() }.takeIf { it.isNotEmpty() }
                         ?.also {
@@ -271,6 +273,15 @@ class ViewPagerFragment : BaseFragment(true) {
         }
 
         return rootView
+    }
+
+    /** Gramophone+: switches to the tab with this id, null if the user has it turned off. */
+    fun showTab(id: Int): AdapterFragment? {
+        val position = (0 until adapter.itemCount)
+            .firstOrNull { adapter.getItemId(it).toInt() == id } ?: return null
+        viewPager2.setCurrentItem(position, false)
+        return childFragmentManager.findFragmentByTag("f${adapter.getItemId(position)}")
+                as AdapterFragment?
     }
 
     fun maybeReportFullyDrawn(itemId: Int) {

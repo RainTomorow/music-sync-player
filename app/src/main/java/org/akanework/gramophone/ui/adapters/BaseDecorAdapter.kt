@@ -30,6 +30,7 @@ import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import org.akanework.gramophone.R
+import org.akanework.gramophone.plus.PlaybackSource
 import org.akanework.gramophone.logic.ui.ItemHeightHelper
 import org.akanework.gramophone.logic.ui.MyRecyclerView
 import org.akanework.gramophone.logic.ui.QuickLinearSmoothScroller
@@ -198,6 +199,7 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
             popupMenu.show()
         }
         holder.playAll.setOnClickListener {
+            rememberSource()
             if (adapter is SongAdapter) {
                 val controller = adapter.getActivity().getPlayer()
                 val songList = adapter.getSongList()
@@ -229,6 +231,7 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
             }
         }
         holder.shuffleAll.setOnClickListener {
+            rememberSource()
             ShortcutManagerCompat.reportShortcutUsed(context, "shuffle_all")
             if (adapter is SongAdapter) {
                 val songList = adapter.getSongList()
@@ -269,10 +272,20 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
         }
     }
 
+    private fun rememberSource() {
+        PlaybackSource.remember(
+            when (adapter) {
+                is SongAdapter -> adapter.fragment
+                is AlbumAdapter -> adapter.fragment
+                else -> null
+            }
+        )
+    }
+
     fun goToPlayingSong() {
         if (adapter is SongAdapter) {
             adapter.getPlayingSong()?.let { scrollToViewPosition(
-                (offsetPos?.invoke() ?: 0) + itemCount + it) }
+                (offsetPos?.invoke() ?: 0) + itemCount + it, center = true) }
         }
     }
 
@@ -295,7 +308,7 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
         this.recyclerView = null
     }
 
-    private fun scrollToViewPosition(pos: Int) {
+    private fun scrollToViewPosition(pos: Int, center: Boolean = false) {
         val smoothScroller = object : QuickLinearSmoothScroller(context) {
             override fun calculateDtToFit(
                 viewStart: Int,
@@ -304,6 +317,7 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                 boxEnd: Int,
                 snapPreference: Int
             ): Int {
+                if (center) return (boxStart + boxEnd - viewStart - viewEnd) / 2
                 return (super.calculateDtToFit(
                     viewStart,
                     viewEnd,

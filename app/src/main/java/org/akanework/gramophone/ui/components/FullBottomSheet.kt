@@ -79,8 +79,8 @@ import org.akanework.gramophone.logic.fadInAnimation
 import org.akanework.gramophone.logic.fadOutAnimation
 import org.akanework.gramophone.logic.getAudioFormat
 import org.akanework.gramophone.logic.getBooleanStrict
-import org.akanework.gramophone.plus.CurrentListSheet
 import org.akanework.gramophone.plus.LyricsPanel
+import org.akanework.gramophone.plus.PlaybackSource
 import org.akanework.gramophone.plus.TagEditorActivity
 import org.akanework.gramophone.plus.getLyricsAndSource
 import org.akanework.gramophone.logic.getTimer
@@ -181,7 +181,6 @@ class FullBottomSheet
     val bottomSheetFullLyricView: LyricsView
     var lyricsShown = false
         private set
-    private var currentListSheet: CurrentListSheet? = null
 
     init {
         inflate(context, R.layout.full_player, this)
@@ -389,7 +388,7 @@ class FullBottomSheet
         bottomSheetPlaylistButton.setOnClickListener {
             ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
             if (instance != null)
-                currentListSheet = CurrentListSheet(context, activity).also { it.show() }
+                PlaybackSource.open(activity)
         }
         bottomSheetFullControllerButton.setOnClickListener {
             ViewCompat.performHapticFeedback(it, HapticFeedbackConstantsCompat.CONTEXT_CLICK)
@@ -720,7 +719,6 @@ class FullBottomSheet
     }
 
     fun onStop() {
-        currentListSheet?.dismiss()
         runnableRunning = false
     }
 

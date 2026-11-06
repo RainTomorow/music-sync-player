@@ -266,6 +266,18 @@ class DetailedFolderAdapter(
         songAdapter.onTabReselected()
     }
 
+    fun currentPath(): List<String>? = fileNodePath.replayCache.firstOrNull()
+
+    /** Gramophone+: go to this folder and scroll to the current song there. */
+    fun showPlayingSong(path: List<String>) {
+        if (currentPath() == path) {
+            songAdapter.onTabReselected()
+        } else {
+            songAdapter.scrollToPlayingPending = true
+            fileNodePath.emitOrDie(path)
+        }
+    }
+
     fun enter(path: String?) {
         val currentPath = fileNodePath.replayCache.firstOrNull() ?: return
         if (path != null) {

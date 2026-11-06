@@ -96,6 +96,18 @@ class AdapterFragment : BaseFragment(null) {
         adapter.onTabReselected()
     }
 
+    fun currentFolderPath() = (adapter as? DetailedFolderAdapter)?.currentPath()
+
+    /** Gramophone+: scroll to the current song, in [folderPath] on a folder tab. */
+    fun showPlayingSong(folderPath: List<String>?) {
+        val adapter = adapter
+        if (adapter is DetailedFolderAdapter && folderPath != null) {
+            adapter.showPlayingSong(folderPath)
+        } else {
+            adapter.onTabReselected()
+        }
+    }
+
     fun startRequest(sender: IntentSender, data: Bundle) {
         pendingRequest = data
         intentSender.launch(IntentSenderRequest.Builder(sender).build())
