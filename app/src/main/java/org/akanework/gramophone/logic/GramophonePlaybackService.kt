@@ -22,6 +22,7 @@ import org.akanework.gramophone.plus.BitPerfectOutput
 import org.akanework.gramophone.plus.DirectOutput
 import org.akanework.gramophone.plus.Offload
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.PendingIntent
 import android.bluetooth.BluetoothCodecStatus
 import android.bluetooth.BluetoothProfile
@@ -95,6 +96,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaNotification
 import coil3.BitmapImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -258,6 +260,9 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
             )
         }
 
+    @Volatile
+    private var songLoaded = false
+
     private val stopWhenIdle = Runnable {
         if (isIdleWithoutUi()) pauseAllPlayersAndStopSelf()
     }
@@ -273,12 +278,42 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         val player = controller ?: return false
         val busy = player.playWhenReady && (player.playbackState == Player.STATE_READY
                 || player.playbackState == Player.STATE_BUFFERING)
-        return !busy && session.connectedControllers.none {
-            it.connectionHints.getBoolean("PrepareWhenReady", false)
+        return !busy && !hasUi(session)
+    }
+
+    private fun hasUi(session: MediaSession) = session.connectedControllers.any {
+        it.connectionHints.getBoolean("PrepareWhenReady", false)
+    }
+
+    /**
+     * Gramophone+: a song is loaded, playing or paused. Its notification must not be swipeable, and
+     * only a foreground service may post it: a background one's notification outlives a killed
+     * process, and an ongoing one could then not be removed at all. media3 caps the time a paused
+     * service stays in the foreground, so [onUpdateNotificationAsync] overrides that. Without UI
+     * or an already foreground service Android would refuse the start.
+     */
+    private fun updateSongLoaded() {
+        val session = mediaSession
+        val player = controller
+        val loaded = session != null && player != null
+                && isLoaded(player.playbackState) && (isPlaybackOngoing() || hasUi(session))
+        if (loaded != songLoaded) {
+            songLoaded = loaded
+            triggerNotificationUpdate()
         }
     }
 
+    private fun isLoaded(state: Int) =
+        state == Player.STATE_READY || state == Player.STATE_BUFFERING
+
+    override fun onUpdateNotificationAsync(
+        session: MediaSession,
+        startInForegroundRequired: Boolean
+    ): ListenableFuture<Void?> =
+        super.onUpdateNotificationAsync(session, startInForegroundRequired || songLoaded)
+
     private fun updateIdleStop() {
+        updateSongLoaded()
         handler.removeCallbacks(stopWhenIdle)
         if (isIdleWithoutUi()) {
             handler.postDelayed(
@@ -327,11 +362,31 @@ class GramophonePlaybackService : MediaLibraryService(), MediaSessionService.Lis
         nm.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
         prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         setListener(this)
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this).build().apply {
-                setSmallIcon(R.drawable.ic_gramophone_monochrome)
+        val notifications = DefaultMediaNotificationProvider.Builder(this).build().apply {
+            setSmallIcon(R.drawable.ic_gramophone_monochrome)
+        }
+        setMediaNotificationProvider(object : MediaNotification.Provider by notifications {
+            override fun createNotification(
+                mediaSession: MediaSession,
+                mediaButtonPreferences: ImmutableList<CommandButton>,
+                actionFactory: MediaNotification.ActionFactory,
+                onNotificationChangedCallback: MediaNotification.Provider.Callback
+            ): MediaNotification {
+                val loaded = isLoaded(mediaSession.player.playbackState)
+                val notification = notifications.createNotification(
+                    mediaSession, mediaButtonPreferences, actionFactory
+                ) { withCover ->
+                    // A late cover skips us and media3's foreground override. The cover is cached
+                    // now, so building the notification again comes back here without waiting.
+                    if (loaded) handler.post { triggerNotificationUpdate() }
+                    else onNotificationChangedCallback.onNotificationChanged(withCover)
+                }
+                // media3 hardcodes setOngoing(false), which lets the user swipe it away.
+                if (loaded) notification.notification.flags =
+                    notification.notification.flags or Notification.FLAG_ONGOING_EVENT
+                return notification
             }
-        )
+        })
         setForegroundServiceTimeoutMs(IDLE_STOP_MS)
         setShowNotificationForEmptyPlayer(SHOW_NOTIFICATION_FOR_EMPTY_PLAYER_AFTER_STOP_OR_ERROR)
         nm.createNotificationChannel(
