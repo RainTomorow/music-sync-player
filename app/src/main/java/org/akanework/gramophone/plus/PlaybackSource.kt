@@ -13,8 +13,12 @@ import org.akanework.gramophone.ui.fragments.ArtistSubFragment
 import org.akanework.gramophone.ui.fragments.GeneralSubFragment
 import org.akanework.gramophone.ui.fragments.SearchFragment
 import org.akanework.gramophone.ui.fragments.ViewPagerFragment
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import uk.akane.libphonograph.items.Playlist
 import uk.akane.libphonograph.items.albumId
 
 /**
@@ -87,6 +91,10 @@ object PlaybackSource {
         } catch (e: Exception) {
             Log.w(TAG, "bad saved source: $saved", e)
             null
+        } ?: findPlaylist(activity)?.let { playlist ->
+            JSONObject().put("kind", KIND_LIST).put("item", "playlist")
+                .put("id", playlist.id?.toString()).put("class", playlist.javaClass.name)
+                .also { save(activity, it) }
         }
         activity.playerBottomSheet.close()
         activity.supportFragmentManager
@@ -129,7 +137,21 @@ object PlaybackSource {
         }
     }
 
-    // Nothing remembered, e.g. playback was started by another app.
+    // Nothing remembered: the player may still hold exactly one of the playlists, for example the
+    // song restored after updating from a version that did not remember where it came from.
+    private fun findPlaylist(activity: MainActivity): Playlist? {
+        val player = activity.getPlayer() ?: return null
+        val playing = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }.toSet()
+        if (playing.isEmpty()) return null
+        val playlists = runBlocking {
+            withTimeoutOrNull(1000) { activity.reader.playlistListFlow.first() }
+        }
+        return playlists?.firstOrNull { playlist ->
+            playlist.songList.mapTo(HashSet()) { it.mediaId } == playing
+        }
+    }
+
+    // Still nothing, e.g. playback was started by another app.
     private fun showAlbumOrSongs(activity: MainActivity) {
         val albumId = activity.getPlayer()?.currentMediaItem?.mediaMetadata?.albumId
         if (albumId != null) {
