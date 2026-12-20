@@ -284,9 +284,21 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
 
     fun goToPlayingSong() {
         if (adapter is SongAdapter) {
-            adapter.getPlayingSong()?.let { scrollToViewPosition(
-                (offsetPos?.invoke() ?: 0) + itemCount + it, center = true) }
+            adapter.getPlayingSong()?.let {
+                jumpToViewPosition((offsetPos?.invoke() ?: 0) + itemCount + it)
+            }
         }
+    }
+
+    // Jump straight to the row, centred, instead of smooth-scrolling: in a long playlist a smooth
+    // scroll visibly crawls through hundreds of rows before it reaches the playing song.
+    private fun jumpToViewPosition(pos: Int) {
+        val rv = recyclerView ?: return
+        val itemHeight = context.resources.getDimensionPixelSize(R.dimen.list_height)
+        val offset = ((rv.height - rv.paddingTop - rv.paddingBottom - itemHeight) / 2)
+            .coerceAtLeast(0)
+        rv.stopScroll()
+        rv.scrollToPositionWithOffsetCompat(pos, offset)
     }
 
     override fun onViewRecycled(holder: ViewHolder) {

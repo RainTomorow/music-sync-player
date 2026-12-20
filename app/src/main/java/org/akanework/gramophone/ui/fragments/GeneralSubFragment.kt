@@ -18,9 +18,12 @@
 package org.akanework.gramophone.ui.fragments
 
 import android.os.Bundle
+import android.view.MenuItem
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.widget.SearchView
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import com.google.android.material.appbar.AppBarLayout
@@ -78,6 +81,7 @@ class GeneralSubFragment : BaseFragment(true) {
 
         val title: Flow<String>
         var rawOrderExposed: Sorter.Type? = null
+        var searchable = false
 
         when (itemType) {
             R.id.album -> {
@@ -132,6 +136,7 @@ class GeneralSubFragment : BaseFragment(true) {
                 }
                 itemList = item.map { it?.songList }
                 rawOrderExposed = Sorter.Type.NaturalOrder
+                searchable = true
                 if (clazz == Playlist::class.java.name) {
                     topAppBar.inflateMenu(R.menu.playlist_subfragment_menu)
                     topAppBar.setOnMenuItemClickListener {
@@ -178,10 +183,64 @@ class GeneralSubFragment : BaseFragment(true) {
         // Build FastScroller.
         recyclerView.fastScroll(songAdapter, songAdapter.itemHeightHelper)
 
+        if (searchable)
+            setUpSearch(topAppBar, appBarLayout, collapsingToolbarLayout, recyclerView, songAdapter)
+
         topAppBar.setNavigationOnClickListener {
             requireActivity().supportFragmentManager.popBackStack()
         }
 
         return rootView
+    }
+
+    // Search box in the toolbar: filters the playlist's songs by title, artist, album or file name
+    // as you type. Back (or the toolbar's collapse arrow) closes it and shows the whole list again.
+    private fun setUpSearch(
+        topAppBar: MaterialToolbar,
+        appBarLayout: AppBarLayout,
+        collapsingToolbarLayout: CollapsingToolbarLayout,
+        recyclerView: MyRecyclerView,
+        songAdapter: SongAdapter,
+    ) {
+        topAppBar.inflateMenu(R.menu.playlist_search_menu)
+        val searchItem = topAppBar.menu.findItem(R.id.search)
+        val searchView = searchItem.actionView as SearchView
+        searchView.queryHint = getString(R.string.search)
+        searchView.maxWidth = Int.MAX_VALUE
+        val backCallback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                searchItem.collapseActionView()
+            }
+        }
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
+        searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+            override fun onQueryTextSubmit(query: String?): Boolean {
+                searchView.clearFocus()
+                return true
+            }
+
+            override fun onQueryTextChange(newText: String?): Boolean {
+                songAdapter.filterQuery.value = newText.orEmpty()
+                recyclerView.scrollToPosition(0)
+                return true
+            }
+        })
+        searchItem.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+                backCallback.isEnabled = true
+                // The large title would otherwise be drawn over the search box.
+                collapsingToolbarLayout.isTitleEnabled = false
+                // Collapse the large title so the search box sits right above the results.
+                appBarLayout.setExpanded(false, true)
+                return true
+            }
+
+            override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                backCallback.isEnabled = false
+                collapsingToolbarLayout.isTitleEnabled = true
+                songAdapter.filterQuery.value = ""
+                return true
+            }
+        })
     }
 }

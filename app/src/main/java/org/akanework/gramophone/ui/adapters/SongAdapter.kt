@@ -193,6 +193,13 @@ class SongAdapter(
         view.doOnLayout { view.postOnAnimation { decorAdapter.goToPlayingSong() } }
     }
 
+    override fun matchesFilter(item: MediaItem, query: String): Boolean {
+        val md = item.mediaMetadata
+        return listOfNotNull(
+            md.title, md.artist, md.albumTitle, md.albumArtist, item.getFile()?.name
+        ).any { it.contains(query, ignoreCase = true) }
+    }
+
     override fun virtualTitleOf(item: MediaItem): String {
         return "null"
     }
@@ -209,16 +216,31 @@ class SongAdapter(
         val mediaController = mainActivity.getPlayer()
         PlaybackSource.remember(fragment)
         mediaController?.apply {
-            val songList = getSongList()
+            var songList = getSongList()
+            var index = position
+            // While searching, queue the whole list (not just the matches) and start at the
+            // tapped song, so playback carries on through the playlist afterwards.
+            if (isFiltering()) {
+                val full = getFullSortedList()
+                val occurrence = songList.subList(0, position).count { it == item }
+                var seen = 0
+                val fullIndex = full.indices.firstOrNull { i ->
+                    full[i] == item && seen++ == occurrence
+                }
+                if (fullIndex != null) {
+                    songList = full
+                    index = fullIndex
+                }
+            }
             // If the currently playing song is also the clicked song, then we continue playing the
             // song and open full player, but we still replace the list. This is intended to copy
             // UX of Chinese players that open full player when clicking song, and we don't want
             // this UX to break if list is different for some reason.
             val currentItem = currentMediaItem
-            setMediaItemsSeamlessly(songList, position)
+            setMediaItemsSeamlessly(songList, index)
             prepare()
             play()
-            if (currentItem?.mediaId == songList[position].mediaId && fragment !is SearchFragment) {
+            if (currentItem?.mediaId == songList[index].mediaId && fragment !is SearchFragment) {
                 mainActivity.playerBottomSheet.open()
             }
         }
