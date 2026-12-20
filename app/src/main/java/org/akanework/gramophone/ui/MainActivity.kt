@@ -58,6 +58,7 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks
 import androidx.fragment.app.commit
 import androidx.lifecycle.lifecycleScope
+import org.akanework.gramophone.plus.PlaylistCleaner
 import org.akanework.gramophone.plus.PlaylistWatcher
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -131,6 +132,7 @@ class MainActivity : BaseActivity() {
         private set
     private lateinit var intentSenderDelete: ActivityResultLauncher<IntentSenderRequest>
     private lateinit var addToPlaylistIntentSender: ActivityResultLauncher<IntentSenderRequest>
+    private lateinit var playlistCleanupIntentSender: ActivityResultLauncher<IntentSenderRequest>
     private var pendingPlaylistRequest: Bundle? = null
     private var pendingDeleteRequest: Bundle? = null
 
@@ -183,6 +185,12 @@ class MainActivity : BaseActivity() {
                 CoroutineScope(Dispatchers.Default).launch {
                     doAddToPlaylist(it.resultCode, req)
                 }
+            }
+        playlistCleanupIntentSender =
+            registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+                val edits = PlaylistCleaner.pending ?: return@registerForActivityResult
+                PlaylistCleaner.pending = null
+                if (it.resultCode == RESULT_OK) applyPlaylistCleanup(edits)
             }
         // TODO: should Activity.setMediaController() or Activity.setVolumeControlStream() be
         //  called? latter will probably not do particularly much, and former will
@@ -337,6 +345,46 @@ class MainActivity : BaseActivity() {
                 )
             } else {
                 doAddToPlaylist(RESULT_OK, data)
+            }
+        }
+    }
+
+    /**
+     * Deleting a song only removes its file: take it out of the .m3u playlists that list it too,
+     * asking for write access first where Android requires it (e.g. playlists music-sync created).
+     */
+    fun removeDeletedFromPlaylists(songPaths: List<String>) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val gone = songPaths.filter { !File(it).exists() }
+            val edits = PlaylistCleaner.plan(this@MainActivity, gone)
+            if (edits.isEmpty()) return@launch
+            val tokens = PlaylistCleaner.writeTokens(this@MainActivity, edits)
+            if (tokens.isEmpty()) {
+                applyPlaylistCleanup(edits)
+                return@launch
+            }
+            PlaylistCleaner.pending = edits
+            val pendingIntent = MediaStoreCompat.createWriteRequest(this@MainActivity, tokens)
+            withContext(Dispatchers.Main) {
+                try {
+                    playlistCleanupIntentSender.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+                } catch (e: ActivityNotFoundException) {
+                    Log.e("MainActivity", "error launching playlist write request", e)
+                    PlaylistCleaner.pending = null
+                }
+            }
+        }
+    }
+
+    private fun applyPlaylistCleanup(edits: List<PlaylistCleaner.Edit>) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val written = PlaylistCleaner.apply(this@MainActivity, edits)
+            if (written == 0) return@launch
+            gramophoneApplication.refreshLibraryAfterEdit()
+            withContext(Dispatchers.Main) {
+                Toast.makeText(this@MainActivity,
+                    if (written == 1) "Removed from 1 playlist" else "Removed from $written playlists",
+                    Toast.LENGTH_SHORT).show()
             }
         }
     }

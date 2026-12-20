@@ -96,7 +96,7 @@ object ItemManipulator {
                 urisToDelete
             }
         }
-        return delete(context, uris)
+        return delete(context, uris, list.map { it.first.path })
     }
 
     suspend fun deletePlaylist(context: MainActivity, id: Long): (() -> Unit)? {
@@ -106,12 +106,15 @@ object ItemManipulator {
         return delete(context, setOf(uri))
     }
 
-    private suspend fun delete(context: MainActivity, uris: Collection<Uri>): (() -> Unit)? {
+    // songPaths: the audio files being deleted, so they can be removed from playlists afterwards.
+    private suspend fun delete(context: MainActivity, uris: Collection<Uri>,
+                               songPaths: List<String> = emptyList()): (() -> Unit)? {
         if (uris.find { MediaStoreCompat.needRequestDelete(context, it) != null } != null) {
             val pendingIntent = MediaStoreCompat.createDeleteRequest(context, uris.toList())
             val req = Bundle().apply {
                 putString("UiError", context.getString(
                     androidx.media3.session.R.string.error_message_info_cancelled))
+                putStringArrayList("SongPaths", ArrayList(songPaths))
             }
             withContext(Dispatchers.Main) {
                 context.runIntentForDelete(pendingIntent.intentSender, req)
@@ -130,6 +133,7 @@ object ItemManipulator {
                         }
                     }
                     context.gramophoneApplication.refreshLibraryAfterEdit()
+                    context.removeDeletedFromPlaylists(songPaths)
                     val notOk = urisWithStatus.filter { it.second != null }
                     val ok = notOk.isEmpty()
                     if (!ok) {
@@ -149,7 +153,10 @@ object ItemManipulator {
     suspend fun continueDeleteFromPendingIntent(context: Context, resultCode: Int, data: Intent?, req: Bundle) {
         // this is the callback of createDeleteRequest(), and the delete was already done if
         // resultCode is RESULT_OK. if it's not, then we just show a toast or something.
-        if (resultCode == Activity.RESULT_OK) context.gramophoneApplication.refreshLibraryAfterEdit()
+        if (resultCode == Activity.RESULT_OK) {
+            context.gramophoneApplication.refreshLibraryAfterEdit()
+            req.getStringArrayList("SongPaths")?.let { (context as? MainActivity)?.removeDeletedFromPlaylists(it) }
+        }
         if (resultCode == Activity.RESULT_OK || resultCode == Activity.RESULT_CANCELED) return
         withContext(Dispatchers.Main) {
             Toast.makeText(context, context.getString(R.string.delete_failed,
