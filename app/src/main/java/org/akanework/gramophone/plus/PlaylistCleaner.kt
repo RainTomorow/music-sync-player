@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import com.musicsync.tagio.M3uText
 import org.nift4.mediastorecompat.MediaStoreCompat
 import java.io.File
 
@@ -28,13 +29,13 @@ object PlaylistCleaner {
     /** Playlists that list any of [deletedPaths], with their new text. */
     fun plan(context: Context, deletedPaths: Collection<String>): List<Edit> {
         if (deletedPaths.isEmpty()) return emptyList()
-        val deleted = deletedPaths.mapTo(HashSet()) { normalize(File(it)) }
+        val deleted = deletedPaths.mapTo(HashSet()) { M3uText.normalize(File(it)) }
         val out = ArrayList<Edit>()
         for ((path, uri) in playlists(context)) {
             val file = File(path)
             try {
                 val text = file.readText()
-                val cleaned = removeEntries(text, file.parentFile ?: continue, deleted) ?: continue
+                val cleaned = M3uText.removeEntries(text, file.parentFile ?: continue, deleted) ?: continue
                 out.add(Edit(uri, file, cleaned))
             } catch (e: Exception) {
                 Log.w(TAG, "can't check playlist $path", e)
@@ -85,50 +86,5 @@ object PlaylistCleaner {
             }
         }
         return out
-    }
-
-    internal fun normalize(file: File): String = file.absoluteFile.toPath().normalize().toString()
-
-    /**
-     * [text] without the entries that point at [deleted] (normalized absolute paths), or null when
-     * nothing was removed. Track lines are absolute, relative to [base], or file:// uris; header
-     * lines before the first entry are kept, and the original line endings are preserved.
-     */
-    fun removeEntries(text: String, base: File, deleted: Set<String>): String? {
-        val newline = if (text.contains("\r\n")) "\r\n" else "\n"
-        val endsWithNewline = text.endsWith("\n")
-        val lines = text.split(newline).let { if (endsWithNewline) it.dropLast(1) else it }
-        val kept = ArrayList<String>(lines.size)
-        val pending = ArrayList<String>()
-        var seenEntry = false
-        var removed = false
-        for (line in lines) {
-            val t = line.trim()
-            if (t.isEmpty() || t.startsWith("#")) {
-                // Lines before the first entry that aren't #EXTINF are the playlist's header.
-                if (!seenEntry && pending.isEmpty() && !t.startsWith("#EXTINF", ignoreCase = true)) kept.add(line)
-                else pending.add(line)
-                continue
-            }
-            seenEntry = true
-            if (pointsAt(t, base) in deleted) {
-                removed = true
-            } else {
-                kept.addAll(pending)
-                kept.add(line)
-            }
-            pending.clear()
-        }
-        kept.addAll(pending)
-        if (!removed) return null
-        return kept.joinToString(newline) + if (endsWithNewline) newline else ""
-    }
-
-    private fun pointsAt(line: String, base: File): String {
-        val path = if (line.startsWith("file:", ignoreCase = true))
-            runCatching { java.net.URI(line).path }.getOrNull() ?: line.substringAfter(':')
-        else line.replace('\\', '/')
-        val f = File(path)
-        return normalize(if (f.isAbsolute) f else File(base, path))
     }
 }
