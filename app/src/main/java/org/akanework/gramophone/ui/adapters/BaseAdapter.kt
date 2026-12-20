@@ -132,6 +132,22 @@ abstract class BaseAdapter<T : Any>(
         }
     override lateinit var sortType: MutableStateFlow<Sorter.Type>
 
+    /** Text typed into the list's search box; blank shows every item. */
+    val filterQuery = MutableStateFlow("")
+
+    // The whole sorted list, before [filterQuery] is applied, so a tap on a search result can
+    // still queue everything in the list rather than only the matches.
+    @Volatile
+    private var fullSortedList: List<T> = emptyList()
+
+    fun getFullSortedList(): List<T> = fullSortedList
+
+    fun isFiltering() = filterQuery.value.isNotBlank()
+
+    /** Whether [item] matches the search text [query]; subclasses can look at more fields. */
+    protected open fun matchesFilter(item: T, query: String): Boolean =
+        titleOf(item)?.contains(query, ignoreCase = true) == true
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val flow by lazy {
         liveDataAgent.flatMapLatest { it }
@@ -154,6 +170,11 @@ abstract class BaseAdapter<T : Any>(
                         }
                     }
                 }.toList()
+            }.combine(filterQuery) { (raw, sorted), query ->
+                fullSortedList = sorted
+                val q = query.trim()
+                if (q.isEmpty()) raw to sorted
+                else raw to sorted.filter { matchesFilter(it, q) }
             }.sharePauseableIn(
                 CoroutineScope(Dispatchers.Default),
                 SharingStarted.WhileSubscribed(5000),

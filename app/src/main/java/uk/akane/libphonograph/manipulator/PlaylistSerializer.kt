@@ -65,6 +65,26 @@ object PlaylistSerializer {
     private val XSPF_EXT_M3U_TV = "http://akanework.org/xspf-ext/m3u-roundtrip/tv".toUri() //pfx
     private val XSPF_EXT_GENERATOR = "http://akanework.org/xspf-ext/generator".toUri()
 
+    // music-sync / "clean playlist entries": when exporting an .m3u, drop entries whose referenced
+    // local file no longer exists (e.g. a song deleted or renamed outside the app). Without this,
+    // a stale path is written straight back out and the playlist keeps dangling entries.
+    // Entries with a non-file location (remote/content uri) are kept, as their existence cannot
+    // be verified here; an unparseable file uri is also kept rather than risk dropping a valid song.
+    private fun Entry.hasExistingLocation(): Boolean {
+        for (location in locations) {
+            if (location.scheme == "file") {
+                try {
+                    if (location.toFile().exists()) return true
+                } catch (_: Exception) {
+                    return true
+                }
+            } else {
+                return true
+            }
+        }
+        return false
+    }
+
     @Throws(UnsupportedPlaylistFormatException::class)
     fun write(context: Context, outFile: File, out: Uri, songs: Playlist) {
         val format = when (outFile.extension.lowercase()) {
@@ -626,7 +646,7 @@ object PlaylistSerializer {
                         out.append("#EXTART:${playlist.artist}\r\n")
                     if (playlist.genre != null)
                         out.append("#EXTGENRE:${playlist.genre}\r\n")
-                    songs.filter { it.locations.isNotEmpty() }.forEach {
+                    songs.filter { it.locations.isNotEmpty() && it.hasExistingLocation() }.forEach {
                         it.associatedComments?.forEach { comment -> out.append("$comment\r\n") }
                         if (it.title != null || it.durationMs != null ||
                             !it.tvKeys.isNullOrEmpty()
